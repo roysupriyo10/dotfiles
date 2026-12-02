@@ -256,5 +256,24 @@ class CheckTests(unittest.TestCase):
             self.assertFalse((root / "home/missing").exists())
 
 
+class SymlinkTests(unittest.TestCase):
+    def test_links_never_land_inside_directories(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            for name in ("new", "old"):
+                (root / name).mkdir()
+            (root / "linked").symlink_to(root / "old")
+            (root / "real").mkdir()
+            script = 'log() { echo "$*"; }; source "$1/install/lib/common.sh"; _ensure_symlink_abs "$2/new" "$2/linked"; _ensure_symlink_abs "$2/new" "$2/real"'
+            result = subprocess.run(
+                ["bash", "-c", script, "test", str(REPO), str(root)], capture_output=True, text=True
+            )
+            self.assertEqual(os.readlink(root / "linked"), str(root / "new"))
+            self.assertEqual(list((root / "old").iterdir()), [])
+            self.assertTrue((root / "real").is_dir() and not (root / "real").is_symlink())
+            self.assertEqual(list((root / "real").iterdir()), [])
+            self.assertIn("is a directory", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

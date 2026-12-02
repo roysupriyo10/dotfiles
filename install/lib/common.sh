@@ -44,7 +44,14 @@ _ensure_symlink_abs() {
   if [ -L "$link_dst" ] && [ "$(readlink "$link_dst")" = "$link_src" ]; then
     return 0
   fi
-  ln -sf "$link_src" "$link_dst"
+  # ln would put the link inside a real directory; leave it for the user
+  # (install.sh --check reports it).
+  if [ -d "$link_dst" ] && [ ! -L "$link_dst" ]; then
+    log "warning: $link_dst is a directory; move it away so it can link to $link_src" >&2
+    return 0
+  fi
+  # -n replaces a link to a directory instead of writing into that directory.
+  ln -sfn "$link_src" "$link_dst"
 }
 
 ensure_symlink() {
