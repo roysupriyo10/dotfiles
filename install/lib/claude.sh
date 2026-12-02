@@ -28,7 +28,8 @@ run_hook_claude() {
   fi
 
   if [ -f "$LIVE" ]; then
-    if jq -e --slurpfile shared "$SHARED" '.statusLine == $shared[0].statusLine' "$LIVE" >/dev/null 2>&1; then
+    # already up to date when merging every shared setting changes nothing
+    if jq -e -s '(.[0] * .[1]) == .[0]' "$LIVE" "$SHARED" >/dev/null 2>&1; then
       return 0
     fi
     tmp="$(mktemp)"

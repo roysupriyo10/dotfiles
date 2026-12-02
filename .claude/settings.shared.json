@@ -1,4 +1,27 @@
 {
+  "env": {
+    "CLAUDE_CODE_TMUX_TRUECOLOR": "1"
+  },
+  "tui": "fullscreen",
+  "disableClaudeAiConnectors": true,
+  "syncClaudeAiPlugins": false,
+  "syncClaudeAiSkills": false,
+  "disableBundledSkills": true,
+  "skillOverrides": {
+    "doctor": "off",
+    "design": "off"
+  },
+  "enabledPlugins": {
+    "cc-plugin-agents-md@builtin": false,
+    "cc-plugin-diff@builtin": false,
+    "cc-plugin-easel@builtin": false,
+    "cc-plugin-plugin-authoring@builtin": false,
+    "cc-plugin-privacy@builtin": false,
+    "cc-plugin-promos@builtin": false,
+    "cc-plugin-telemetry@builtin": false,
+    "cc-plugin-verbs@builtin": false,
+    "cc-plugin-you-should-know@builtin": false
+  },
   "statusLine": {
     "type": "command",
     "command": "~/.local/bin/agent-statusline claude",
