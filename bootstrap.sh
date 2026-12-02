@@ -12,6 +12,9 @@ set -eu
 
 DOTFILES="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 
+# --check only reports, so it runs the checkout as it is.
+case " $* " in *" --check "*) exec "$DOTFILES/install/run.sh" --no-sync "$@" ;; esac
+
 echo "bootstrap: pulling origin master..."
 git -C "$DOTFILES" pull origin master --rebase --recurse-submodules=yes
 

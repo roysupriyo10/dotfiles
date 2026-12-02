@@ -230,5 +230,31 @@ class PrivateRepoTests(unittest.TestCase):
             self.assertIn("ran 2", second.stdout, second.stderr)
 
 
+class CheckTests(unittest.TestCase):
+    def test_links_are_reported_and_nothing_changes(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root / "dotfiles/conf").mkdir(parents=True)
+            (root / "home").mkdir()
+            (root / "home/good").symlink_to(root / "dotfiles/conf")
+            (root / "install").mkdir()
+            (root / "install/manifest").write_text(
+                f"LINK conf {root}/home/good\nLINK conf {root}/home/missing\nHOOK nothing\n"
+            )
+            script = (
+                'INSTALL_DIR=$2/install; DOTFILES=$2/dotfiles; OS=$(uname); log() { echo "$*"; }; '
+                'for f in common parse check; do source "$1/install/lib/$f.sh"; done; '
+                'each_config_line "$INSTALL_DIR/manifest" _check_manifest_line; echo "problems=$CHECK_PROBLEMS"'
+            )
+            result = subprocess.run(
+                ["bash", "-c", script, "test", str(REPO), str(root)], capture_output=True, text=True
+            )
+            self.assertIn(f"ok       {root}/home/good", result.stdout)
+            self.assertIn(f"MISSING  {root}/home/missing", result.stderr)
+            self.assertIn("step nothing: not checked", result.stdout)
+            self.assertIn("problems=1", result.stdout)
+            self.assertFalse((root / "home/missing").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

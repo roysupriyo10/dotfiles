@@ -52,11 +52,25 @@ _firecrawl_server() {
   }'
 }
 
+# Whether each agent already has exactly this server.
+_firecrawl_claude_ok() {
+  jq -e --argjson want "$1" '.mcpServers.firecrawl == $want' "$HOME/.claude.json" >/dev/null 2>&1
+}
+
+_firecrawl_codex_ok() {
+  current=$(codex mcp get firecrawl --json 2>/dev/null \
+    | jq -c '{type: "stdio", command: .transport.command, args: .transport.args, env: .transport.env}' 2>/dev/null) || return 1
+  [ -n "$current" ] && jq -en --argjson a "$current" --argjson b "$1" '$a == $b' >/dev/null
+}
+
+_firecrawl_agy_ok() {
+  jq -e --argjson want "$1" '.mcpServers.firecrawl | {type: "stdio", command, args, env} == $want' \
+    "$HOME/.gemini/config/mcp_config.json" >/dev/null 2>&1
+}
+
 _firecrawl_claude() {
   server=$1
-  if jq -e --argjson want "$server" '.mcpServers.firecrawl == $want' "$HOME/.claude.json" >/dev/null 2>&1; then
-    return 0
-  fi
+  _firecrawl_claude_ok "$server" && return 0
   log "adding the Firecrawl connector to Claude Code"
   claude mcp remove -s user firecrawl >/dev/null 2>&1 || true
   claude mcp add-json -s user firecrawl "$server" >/dev/null
@@ -64,11 +78,7 @@ _firecrawl_claude() {
 
 _firecrawl_codex() {
   server=$1
-  current=$(codex mcp get firecrawl --json 2>/dev/null \
-    | jq -c '{type: "stdio", command: .transport.command, args: .transport.args, env: .transport.env}' 2>/dev/null) || current=""
-  if [ -n "$current" ] && jq -en --argjson a "$current" --argjson b "$server" '$a == $b' >/dev/null; then
-    return 0
-  fi
+  _firecrawl_codex_ok "$server" && return 0
   log "adding the Firecrawl connector to Codex"
   codex mcp remove firecrawl >/dev/null 2>&1 || true
   set -- $(printf '%s' "$server" | jq -r '.env | to_entries[] | "--env=\(.key)=\(.value)"')
@@ -77,11 +87,8 @@ _firecrawl_codex() {
 
 # agy's add also updates, so it only runs when the stored entry differs.
 _firecrawl_agy() {
-  server=$1 config="$HOME/.gemini/config/mcp_config.json"
-  if jq -e --argjson want "$server" \
-      '.mcpServers.firecrawl | {type: "stdio", command, args, env} == $want' "$config" >/dev/null 2>&1; then
-    return 0
-  fi
+  server=$1
+  _firecrawl_agy_ok "$server" && return 0
   log "adding the Firecrawl connector to Antigravity"
   set -- $(printf '%s' "$server" | jq -r '.env | to_entries[] | "--env=\(.key)=\(.value)"')
   agy mcp add "$@" firecrawl -- npx -y "firecrawl-mcp@$FIRECRAWL_MCP_VERSION" >/dev/null
@@ -105,4 +112,21 @@ run_hook_firecrawl() {
     log "warning: Firecrawl setup failed for:$failed" >&2
     return 1
   fi
+}
+
+check_hook_firecrawl() {
+  require_cmd jq >/dev/null 2>&1 || { check_bad "jq (needed for Firecrawl)"; return; }
+  _firecrawl_node_ready || { check_bad "Node 22 or newer for Firecrawl"; return; }
+  settings=$(_firecrawl_settings)
+  url=${settings%%"	"*} key=${settings#*"	"}
+  server=$(_firecrawl_server "$url" "$key")
+  if [ "$(FIRECRAWL_NO_UPDATE_CHECK=1 firecrawl --version 2>/dev/null)" = "$FIRECRAWL_CLI_VERSION" ]; then
+    check_ok "firecrawl CLI $FIRECRAWL_CLI_VERSION ($url)"
+  else
+    check_bad "firecrawl CLI $FIRECRAWL_CLI_VERSION"
+  fi
+  for agent in claude codex agy; do
+    command -v "$agent" >/dev/null 2>&1 || continue
+    if "_firecrawl_${agent}_ok" "$server"; then check_ok "Firecrawl connector in $agent"; else check_bad "Firecrawl connector in $agent"; fi
+  done
 }

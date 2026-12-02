@@ -19,6 +19,7 @@
 #   --migrate-tm   run `tm migrate` after building tm
 #   --no-sync      skip the git pull (used by bootstrap.sh)
 #   --rpaste-native install optional native clipboard support (Xvfb on Linux)
+#   --check        report what isn't set up and change nothing (no pull)
 set -euo pipefail
 
 INSTALL_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
@@ -73,6 +74,8 @@ SYNC=1
 . "$INSTALL_DIR/lib/ssh.sh"
 # shellcheck source=lib/manifest.sh
 . "$INSTALL_DIR/lib/manifest.sh"
+# shellcheck source=lib/check.sh
+. "$INSTALL_DIR/lib/check.sh"
 # shellcheck source=lib/toolchain.sh
 . "$INSTALL_DIR/lib/toolchain.sh"
 
@@ -81,6 +84,7 @@ for arg in "$@"; do
     --migrate-tm) MIGRATE_TM=1 ;;
     --no-sync) SYNC=0 ;;
     --rpaste-native) RPASTE_NATIVE=1 ;;
+    --check) CHECK=1 ;;
     *)
       log "unknown flag: $arg" >&2
       exit 1
@@ -89,6 +93,12 @@ for arg in "$@"; do
 done
 
 cd "$DOTFILES"
+
+if [ "${CHECK:-0}" = 1 ]; then
+  install_env
+  run_checks
+  exit $?
+fi
 
 if [ "$SYNC" = 1 ]; then
   sync_dotfiles
