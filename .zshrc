@@ -59,6 +59,13 @@ export DENO_INSTALL="$HOME/.deno"
 [[ -f "$DENO_INSTALL/env" ]] && . "$DENO_INSTALL/env"
 # oned
 
+# opencode
+case ":$PATH:" in
+  *":$HOME/.opencode/bin:"*) ;;
+  *) export PATH="$HOME/.opencode/bin:$PATH" ;;
+esac
+# edocnepo
+
 # local/bin
 export LOCAL_HOME="$HOME/.local"
 case ":$PATH:" in
@@ -139,13 +146,6 @@ source <(fzf --zsh)
 if command -v fnm &>/dev/null; then
   path=(${path:#*fnm_multishells*})
   eval "$(fnm env --use-on-cd --version-file-strategy=recursive --shell zsh)"
-fi
-
-if [[ "$(uname)" == Darwin ]]; then
-  case ":$PATH:" in
-    *":$HOME/.opencode/bin:"*) ;;
-    *) export PATH="$HOME/.opencode/bin:$PATH" ;;
-  esac
 fi
 
 # gnippartstoob llehs
