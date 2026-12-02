@@ -1,0 +1,14 @@
+# ~/.config/vulcan/config
+#
+# Copy to ~/.config/vulcan/config and fill in the real values.
+# vulcan reads this at startup and fails if any value is missing.
+
+PROFILE=your_aws_profile       # SSO profile (`aws sso login --profile <this>`)
+REGION=ap-south-1
+NAME=vulcan                    # Name tag of the instance and its disk
+LT=lt-XXXXXXXXXXXXXXXXX        # launch template id (default version)
+TYPE=c8i.4xlarge               # instance type; overrides the LT
+DISK=500                       # root GiB of a disk restored from an image
+IAM=your-instance-profile      # IAM instance profile name
+EIP=eipalloc-XXXXXXXXXXXXXXXXX # Elastic IP allocation id
+INIT_RATE=300                  # MiB/s for disk initialization from image (max 300)
