@@ -2,7 +2,7 @@
 # Selected via ~/.config/alacritty/theme.toml (symlink managed by
 # appearance-sync). Opacity is per-theme so each mode can pick its own.
 [window]
-opacity = 0.85
+opacity = 0.80
 
 [colors.primary]
 background = "#fbf1c7"
