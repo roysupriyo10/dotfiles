@@ -2,5 +2,7 @@
 
 sync_dotfiles() {
   log "pulling origin master..."
-  git -C "$DOTFILES" pull origin master --rebase --recurse-submodules=yes
+  # As in bootstrap.sh: submodules go straight to the recorded versions.
+  git -C "$DOTFILES" -c fetch.recurseSubmodules=false pull origin master --rebase
+  git -C "$DOTFILES" submodule update --init --recursive --rebase
 }

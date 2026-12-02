@@ -15,7 +15,10 @@ DOTFILES="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 # --check only reports, so it runs the checkout as it is.
 case " $* " in *" --check "*) exec "$DOTFILES/install/run.sh" --no-sync "$@" ;; esac
 
+# Submodules go straight to the versions master records. Fetching each one
+# that history passes through breaks on old checkouts: some were never pushed.
 echo "bootstrap: pulling origin master..."
-git -C "$DOTFILES" pull origin master --rebase --recurse-submodules=yes
+git -C "$DOTFILES" -c fetch.recurseSubmodules=false pull origin master --rebase
+git -C "$DOTFILES" submodule update --init --recursive --rebase
 
 exec "$DOTFILES/install/run.sh" --no-sync "$@"
