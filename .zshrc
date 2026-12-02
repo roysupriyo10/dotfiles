@@ -107,10 +107,10 @@ alias fssh=assh
 if command -v agent-run >/dev/null 2>&1; then
   codex()  { agent-run codex "$@" }
   claude() { agent-run claude "$@" }
+  agy()    { agent-run agy "$@" }
 fi
 if command -v keep-awake >/dev/null 2>&1; then
   agent()  { keep-awake --label agent  -- agent  "$@" }
-  agy()    { keep-awake --label agy    -- agy    "$@" }
 fi
 
 # emacs keybinds

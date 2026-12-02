@@ -27,6 +27,7 @@ install_env
 if command -v agent-run >/dev/null 2>&1; then
   codex()  { agent-run codex "$@"; }
   claude() { agent-run claude "$@"; }
+  agy()    { agent-run agy "$@"; }
 fi
 
 # pnpm/rust/scripts/gopath — install_env
