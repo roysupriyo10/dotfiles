@@ -14,6 +14,10 @@ export EDITOR=nvim
 # appearance-sync; fzf re-reads it per launch so no shell reload is needed.
 export FZF_DEFAULT_OPTS_FILE="$HOME/.config/fzf/theme"
 
+# Profile-only settings (AWS profile, service addresses), written from
+# dotfiles-private; never part of this repo.
+[ -r "$HOME/.config/dotfiles/env.sh" ] && . "$HOME/.config/dotfiles/env.sh"
+
 DOTFILES="${DOTFILES:-$HOME/dotfiles}"
 
 # shared libs — brew before env
@@ -96,8 +100,6 @@ fi
   && source "$DOTFILES/gitstatus/gitstatus.prompt.sh"
 
 PS1='\[\e[1m\][\u \[\e[34m\]\W\[\e[39m\]]${GITSTATUS_PROMPT:+ ${GITSTATUS_PROMPT}}\[\e[1m\] $ \[\e[0m\]'
-
-export AWS_PROFILE=supriyo_admin
 
 if [[ "$CLAUDECODE" != "1" ]]; then
     eval "$(zoxide init --cmd cd bash)"

@@ -15,11 +15,14 @@ SAVEHIST=50000
 # exports
 export LANG=en_US.UTF-8
 export EDITOR=nvim
-export AWS_PROFILE=supriyo_admin
 # fzf colours: per-appearance symlink (-> themes/dark|light), repointed by
 # appearance-sync; fzf re-reads it per launch so no shell reload is needed.
 export FZF_DEFAULT_OPTS_FILE="$HOME/.config/fzf/theme"
 # stropxe
+
+# Profile-only settings (AWS profile, service addresses), written from
+# dotfiles-private; never part of this repo.
+[[ -r "$HOME/.config/dotfiles/env.sh" ]] && . "$HOME/.config/dotfiles/env.sh"
 
 DOTFILES="${DOTFILES:-$HOME/dotfiles}"
 
