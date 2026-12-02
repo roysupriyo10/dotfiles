@@ -4,56 +4,52 @@
 #   keep-awake claude
 #   keep-awake --label build -- make -j8
 #
-# Backends:
-#   Linux + Sway  — idle-inhibit.sh (per-window inhibit_idle, refcounted)
-#   macOS         — caffeinate -i (idle sleep only; display sleeps normally)
-#   elsewhere     — transparent passthrough
+# The system stays awake; the display still turns off on its own schedule.
+#   Linux  — a holder file in $XDG_RUNTIME_DIR/keep-awake that Sway's idle
+#            suspend waits for (sway/scripts/idle-suspend.sh) and the status
+#            bar shows; no permissions needed, also over SSH
+#   macOS  — caffeinate -i (idle sleep only)
+#   elsewhere — transparent passthrough
 #
-# On Linux the hold is released when the command exits, however it exits. If
-# this wrapper is SIGKILLed and never gets to release, the hold is reaped on
-# the next idle-inhibit.sh run (the status bar drives one every second).
+# On Linux the hold ends when the command exits, however it exits. If this
+# wrapper is SIGKILLed first, the file is ignored and removed on the next read,
+# because it no longer matches a running process.
 #
 # Safe to wrap commands unconditionally: missing backends just run the command.
 
 set -uo pipefail
 
-INHIBIT="${IDLE_INHIBIT_SCRIPT:-$HOME/.config/sway/scripts/idle-inhibit.sh}"
+AWAKE_DIR="${XDG_RUNTIME_DIR:-/tmp}/keep-awake"
 
 usage() {
     cat <<'EOF'
 Usage: keep-awake [--label <text>] [--] <command> [args...]
 
 Holds the system awake until <command> exits.
-  Linux/Sway: sway idle inhibitor (idle-inhibit.sh)
+  Linux:      holder file read by Sway's idle suspend (display still sleeps)
   macOS:      caffeinate -i
 Falls back to running <command> unchanged when no backend is available.
 EOF
 }
 
 run_linux() {
-    local label=$1
+    local label=$1 holder status starttime
     shift
-    local held=0
+    holder="$AWAKE_DIR/$$"
 
-    if [[ -x "$INHIBIT" ]]; then
-        # Keep acquire diagnostics on stderr; only silence the success line.
-        if "$INHIBIT" acquire --pid $$ --label "$label" >/dev/null; then
-            held=1
-            # Idempotent, so it is fine for this to run more than once.
-            trap 'rc=$?; "$INHIBIT" release --pid $$ >/dev/null 2>&1; exit $rc' EXIT INT TERM HUP
-        else
-            echo "keep-awake: idle inhibit unavailable; running without hold" >&2
-        fi
+    # starttime ties the file to this process, so a recycled pid never counts.
+    if starttime=$(awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$$/stat" 2>/dev/null) \
+        && mkdir -p "$AWAKE_DIR" \
+        && printf '%s %s\n' "$starttime" "$label" > "$holder" 2>/dev/null; then
+        trap 'rc=$?; rm -f "$holder"; exit $rc' EXIT INT TERM HUP
+    else
+        echo "keep-awake: could not record the hold; running without it" >&2
     fi
 
     "$@"
-    local status=$?
-
-    if (( held )); then
-        "$INHIBIT" release --pid $$ >/dev/null 2>&1
-        trap - EXIT INT TERM HUP
-    fi
-
+    status=$?
+    rm -f "$holder"
+    trap - EXIT INT TERM HUP
     return $status
 }
 

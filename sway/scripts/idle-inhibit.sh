@@ -20,6 +20,8 @@ SCRIPT_DIR=${BASH_SOURCE[0]%/*}
 [[ "$SCRIPT_DIR" == "${BASH_SOURCE[0]}" ]] && SCRIPT_DIR=.
 # shellcheck source=sway-ipc.sh
 source "$SCRIPT_DIR/sway-ipc.sh"
+# shellcheck source=awake-holders.sh
+source "$SCRIPT_DIR/awake-holders.sh"
 
 STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/sway-idle-inhibit"
 LOCK="$STATE_DIR/.lock"
@@ -372,11 +374,9 @@ cmd_toggle() {
 cmd_status() {
     local dir file labels=() label
 
-    [[ -d "$STATE_DIR" ]] || return 0
-
     # Pid-stale holders are cheap to detect on the filesystem. Manual holders
     # can outlive their window, so those force a reconcile (con check) too.
-    if has_stale_holder || has_manual_holder; then
+    if [[ -d "$STATE_DIR" ]] && { has_stale_holder || has_manual_holder; }; then
         lock
         ensure_sway >/dev/null 2>&1 && reconcile_all
     fi
@@ -390,6 +390,11 @@ cmd_status() {
             labels+=("${label:-?}")
         done
     done
+
+    # Commands keep-awake holds (agents, builds) keep the system awake too.
+    while IFS= read -r label; do
+        labels+=("$label")
+    done < <(awake_labels)
 
     (( ${#labels[@]} )) || return 0
 
@@ -411,7 +416,8 @@ cmd_status() {
 cmd_list() {
     local dir file con state
 
-    [[ -d "$STATE_DIR" ]] || { echo "no holders"; return 0; }
+    awake_labels | sed 's/^/keep-awake        live   /'
+    [[ -d "$STATE_DIR" ]] || return 0
 
     for dir in "$STATE_DIR"/*/; do
         [[ -d "$dir" ]] || continue
