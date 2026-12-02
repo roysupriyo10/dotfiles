@@ -1,24 +1,24 @@
 [submodule "nvim"]
 	path = nvim
 	url = github.com:roysupriyo10/nvim
-  ignore = all
+  ignore = untracked
 [submodule "gitstatus"]
 	path = gitstatus
 	url = https://github.com/romkatv/gitstatus.git
-  ignore = all
+  ignore = untracked
 [submodule "zsh-autosuggestions"]
 	path = zsh-autosuggestions
 	url = https://github.com/zsh-users/zsh-autosuggestions.git
-  ignore = all
+  ignore = untracked
 [submodule "zsh-syntax-highlighting"]
 	path = zsh-syntax-highlighting
 	url = https://github.com/zsh-users/zsh-syntax-highlighting.git
-  ignore = all
+  ignore = untracked
 [submodule "tmux-manager"]
 	path = tmux-manager
 	url = https://github.com/roysupriyo10/tmux-manager
-	ignore = all
+	ignore = untracked
 [submodule "rpaste"]
 	path = rpaste
 	url = github.com:roysupriyo10/rpaste
-	ignore = all
+	ignore = untracked

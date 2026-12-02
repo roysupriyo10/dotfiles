@@ -90,10 +90,10 @@ alias ga="git add"
 alias gfo="git fetch origin"
 # sesaila
 
+# rpaste: ssh with the clipboard tunnel, and kssh where kitty is installed
+[[ -r "$HOME/.config/rpaste/shell.sh" ]] && . "$HOME/.config/rpaste/shell.sh"
+
 # push local $TERM (+ foot-direct) terminfo, then ssh (foot / any non-kitten term)
-if [[ -x "$HOME/.local/bin/ssh" ]]; then
-  ssh() { "$HOME/.local/bin/ssh" "$@" }
-fi
 
 assh() {
   {
@@ -103,11 +103,6 @@ assh() {
   ssh "$@"
 }
 alias fssh=assh
-
-# kitty: kitten ssh (handles terminfo + remote kitten)
-kssh() {
-  rpaste kitty-ssh "$@"
-}
 
 if command -v agent-run >/dev/null 2>&1; then
   codex()  { agent-run codex "$@" }

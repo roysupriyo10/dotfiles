@@ -25,7 +25,8 @@ _manifest_dispatch() {
       ensure_mirror "$DOTFILES/$target" "$2"
       ;;
     HOOK)
-      run_hook "$target"
+      # One failed step doesn't stop the rest; run.sh reports it at the end.
+      run_hook "$target" || FAILED_HOOKS="${FAILED_HOOKS:-} $target"
       ;;
   esac
 }

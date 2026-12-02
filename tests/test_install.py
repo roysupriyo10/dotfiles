@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -98,35 +99,65 @@ _ssh_host_password_dropin "$2" || echo none
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(Path(result.stdout.strip()).name, expected)
 
-    def test_path_only_setup_does_not_request_native_packages_or_edit_profiles(self):
+    def run_rpaste_hook(self, installer, **environment):
         script = """
-DOTFILES=$1
-OS=Linux
-RPASTE_NATIVE=0
-unset DISPLAY WAYLAND_DISPLAY
-source "$DOTFILES/install/lib/rpaste.sh"
-install_rpaste_ssh() { :; }
-log() { :; }
-pkg_install() { echo "unexpected package install"; return 1; }
 DOTFILES=$2
+INSTALL_DIR=$1/install
+log() { echo "log: $*"; }
+source "$1/install/lib/rpaste.sh"
 run_hook_rpaste
 """
-        with tempfile.TemporaryDirectory(prefix="rpaste-install-test-") as temporary:
-            bridge_dir = Path(temporary) / "rpaste"
-            bridge_dir.mkdir()
-            bridge = bridge_dir / "rpaste"
-            bridge.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-            bridge.chmod(0o700)
-            (bridge_dir / "rpaste_agent.py").touch()
-            result = subprocess.run(
+        with tempfile.TemporaryDirectory(prefix="rpaste-hook-test-") as temporary:
+            if installer is not None:
+                (Path(temporary) / "rpaste").mkdir()
+                path = Path(temporary) / "rpaste/install.sh"
+                path.write_text(installer)
+                path.chmod(0o700)
+            return subprocess.run(
                 ["bash", "-c", script, "test", str(REPO), temporary],
+                capture_output=True,
+                text=True,
+                env={**os.environ, **environment},
+            )
+
+    def test_rpaste_hook_runs_its_installer_with_the_declared_config(self):
+        echo = '#!/bin/sh\nprintf "%s\\n" "$@"\nexit "${EXIT:-0}"\n'
+        result = self.run_rpaste_hook(echo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(), ["--config", str(REPO / "install/rpaste.conf")]
+        )
+        result = self.run_rpaste_hook(echo, RPASTE_NATIVE="0")
+        self.assertEqual(result.stdout.splitlines()[-1], "--path-only")
+        self.assertEqual(self.run_rpaste_hook(echo, EXIT="1").returncode, 1)
+
+    def test_rpaste_hook_fails_without_the_submodule(self):
+        result = self.run_rpaste_hook(None)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("rpaste submodule is missing", result.stdout + result.stderr)
+
+    def test_a_failed_hook_does_not_stop_the_others(self):
+        script = """
+INSTALL_DIR=$2
+source "$1/install/lib/common.sh"
+source "$1/install/lib/parse.sh"
+source "$1/install/lib/manifest.sh"
+manifest_repo_path_ready() { return 0; }
+run_hook() { echo "ran $1"; [ "$1" != broken ]; }
+FAILED_HOOKS=""
+apply_manifest_hooks
+echo "failed:$FAILED_HOOKS"
+"""
+        with tempfile.TemporaryDirectory(prefix="hooks-test-") as temporary:
+            (Path(temporary) / "manifest").write_text("HOOK first\nHOOK broken\nHOOK last\n")
+            result = subprocess.run(
+                ["bash", "-euc", script, "test", str(REPO), temporary],
                 capture_output=True,
                 text=True,
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
-            result.stdout.splitlines(),
-            ["install", "--no-profile", "--no-check", "--no-native"],
+            result.stdout.splitlines(), ["ran first", "ran broken", "ran last", "failed: broken"]
         )
 
 

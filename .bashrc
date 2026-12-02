@@ -21,9 +21,8 @@ DOTFILES="${DOTFILES:-$HOME/dotfiles}"
 . "$DOTFILES/install/lib/env.sh"
 install_env
 
-if [ -x "$HOME/.local/bin/ssh" ]; then
-  ssh() { "$HOME/.local/bin/ssh" "$@"; }
-fi
+# rpaste: ssh with the clipboard tunnel, and kssh where kitty is installed
+[ -r "$HOME/.config/rpaste/shell.sh" ] && . "$HOME/.config/rpaste/shell.sh"
 
 if command -v agent-run >/dev/null 2>&1; then
   codex()  { agent-run codex "$@"; }

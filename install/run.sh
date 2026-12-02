@@ -109,6 +109,11 @@ if [ "$MIGRATE_TM" = 1 ]; then
   migrate_tmux_manager_config
 fi
 
+FAILED_HOOKS=""
 apply_manifest_hooks
 
+if [ -n "$FAILED_HOOKS" ]; then
+  log "finished, but these steps failed:$FAILED_HOOKS (see the messages above)" >&2
+  exit 1
+fi
 log "done."
