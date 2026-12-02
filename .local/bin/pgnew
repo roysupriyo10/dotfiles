@@ -3,8 +3,26 @@
 set -eu
 [ $# -ge 2 ] || { echo "usage: pgnew <user> <db> [host]" >&2; exit 1; }
 u=$1 d=$2 h=${3:-athena}
+
+# Resolve a psql binary regardless of how it's installed:
+#   1. $PSQL override            2. plain `psql` on PATH
+#   3. highest `psql-N` on PATH  4. Homebrew keg-only postgresql@N / libpq
+psql=${PSQL:-$(command -v psql 2>/dev/null || true)}
+if [ -z "$psql" ]; then
+  psql=$(IFS=:; for dir in $PATH; do
+      for f in "$dir"/psql-[0-9]*; do [ -x "$f" ] && echo "$f" || true; done
+    done | sort -t- -k2 -V | tail -n1)
+fi
+if [ -z "$psql" ]; then
+  for pfx in /opt/homebrew/opt /usr/local/opt; do
+    psql=$(ls -d "$pfx"/postgresql@*/bin/psql "$pfx"/libpq/bin/psql 2>/dev/null | sort -V | tail -n1)
+    [ -n "$psql" ] && break
+  done
+fi
+[ -n "$psql" ] || { echo "pgnew: no psql found (set PSQL=/path/to/psql)" >&2; exit 1; }
+
 p=$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-28)
-psql-18 -h "$h" -U rs10 -d postgres -qAt -v ON_ERROR_STOP=1 <<SQL
+"$psql" -h "$h" -U rs10 -d postgres -qAt -v ON_ERROR_STOP=1 <<SQL
 DO \$\$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$u') THEN CREATE ROLE "$u" LOGIN PASSWORD '$p';
   ELSE ALTER ROLE "$u" PASSWORD '$p'; END IF;
