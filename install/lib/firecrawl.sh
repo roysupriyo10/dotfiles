@@ -111,8 +111,14 @@ _firecrawl_codex() {
 
 # agy's add also updates, so it only runs when the stored entry differs.
 _firecrawl_agy() {
-  server=$1
+  server=$1 config="$HOME/.gemini/config/mcp_config.json"
   _firecrawl_agy_ok "$server" && return 0
+  # agy writes a new file in place of a link, which would cut Antigravity off
+  # from a config shared with other tools (such as Cursor's ~/.agents one).
+  if [ -L "$config" ]; then
+    log "warning: $config links to $(readlink "$config"); set its firecrawl entry there (command npx, args -y firecrawl-mcp@$FIRECRAWL_MCP_VERSION, env FIRECRAWL_API_URL)" >&2
+    return 1
+  fi
   log "adding the Firecrawl connector to Antigravity"
   set -- $(printf '%s' "$server" | jq -r '.env | to_entries[] | "--env=\(.key)=\(.value)"')
   agy mcp add "$@" firecrawl -- npx -y "firecrawl-mcp@$FIRECRAWL_MCP_VERSION" >/dev/null

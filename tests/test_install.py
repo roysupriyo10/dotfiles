@@ -275,5 +275,30 @@ class SymlinkTests(unittest.TestCase):
             self.assertIn("is a directory", result.stderr)
 
 
+class FirecrawlAgyLinkTests(unittest.TestCase):
+    def test_a_linked_antigravity_config_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            (home / ".agents").mkdir()
+            shared = home / ".agents/mcp_config.json"
+            shared.write_text('{"mcpServers": {"other": {"command": "x"}}}')
+            (home / ".gemini/config").mkdir(parents=True)
+            link = home / ".gemini/config/mcp_config.json"
+            link.symlink_to("../../.agents/mcp_config.json")
+            script = (
+                'log() { echo "$*" >&2; }; agy() { echo "agy called"; }; source "$1/install/lib/firecrawl.sh"; '
+                '_firecrawl_agy "$(_firecrawl_server http://statice:3002 "")"; echo "exit=$?"'
+            )
+            result = subprocess.run(
+                ["bash", "-c", script, "test", str(REPO)], capture_output=True, text=True,
+                env={**os.environ, "HOME": str(home)},
+            )
+            self.assertNotIn("agy called", result.stdout)
+            self.assertIn("exit=1", result.stdout)
+            self.assertIn("links to ../../.agents/mcp_config.json", result.stderr)
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(shared.read_text(), '{"mcpServers": {"other": {"command": "x"}}}')
+
+
 if __name__ == "__main__":
     unittest.main()
