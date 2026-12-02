@@ -17,20 +17,26 @@ ddc_ensure_cache_dir() {
   mkdir -p "$DDC_CACHE_DIR"
 }
 
+# Note: never end these with ((x++)) / ((x--)): bash returns status 1 when the
+# expression evaluates to 0, which callers would misread as a lock failure.
 ddc_acquire_lock() {
   local max_wait="${1:-2}"
-  ((_DDC_LOCK_DEPTH > 0)) && return 0
-  if ! flock -w "$max_wait" 200; then
-    return 1
+  if ((_DDC_LOCK_DEPTH == 0)); then
+    flock -w "$max_wait" 200 || return 1
   fi
-  ((_DDC_LOCK_DEPTH++))
+  _DDC_LOCK_DEPTH=$((_DDC_LOCK_DEPTH + 1))
+  return 0
 }
 
 ddc_release_lock() {
-  ((_DDC_LOCK_DEPTH <= 0)) && return 0
-  ((_DDC_LOCK_DEPTH--))
-  ((_DDC_LOCK_DEPTH > 0)) && return 0
-  flock -u 200
+  if ((_DDC_LOCK_DEPTH <= 0)); then
+    return 0
+  fi
+  _DDC_LOCK_DEPTH=$((_DDC_LOCK_DEPTH - 1))
+  if ((_DDC_LOCK_DEPTH == 0)); then
+    flock -u 200
+  fi
+  return 0
 }
 
 ddc_locked() {
