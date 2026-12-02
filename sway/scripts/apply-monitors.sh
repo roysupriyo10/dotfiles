@@ -23,6 +23,16 @@ DISPLAYS_CONF="${DISPLAYS_CONF:-$HOME/.config/sway/config.d/variables.d/03-displ
 
 log() { echo "[apply-monitors] $*" >&2; }
 
+# The layout now comes from the nwg-displays file included by sway's config.
+# This script is only a fallback for machines without that file; set
+# APPLY_MONITORS_FORCE=1 to run it anyway. The lid and display-power scripts
+# still call it, so it must not override the saved layout.
+OUTPUTS_FILE="${OUTPUTS_FILE:-$HOME/.config/sway/outputs}"
+if [ -s "$OUTPUTS_FILE" ] && [ "${APPLY_MONITORS_FORCE:-0}" != "1" ]; then
+    log "using saved layout from $OUTPUTS_FILE; nothing to do"
+    exit 0
+fi
+
 # Read a `set $name value` knob from the displays conf, with a fallback default.
 get_knob() {
     local name="$1" default="$2" val
@@ -101,10 +111,28 @@ while IFS= read -r name; do
     fi
 done < <(printf '%s\n' "${!MODE[@]}" | sort)
 
-# Lay them out left-to-right, all anchored at y=0.
+# Vertical alignment of the outputs: "top" (default) or "bottom".
+ALIGN=$(get_knob monitor_align top)
+
+# First pass: scale and effective (scaled) height per output, plus the tallest.
+declare -A OUT_SCALE OUT_H
+max_h=0
+for name in "${placement[@]}"; do
+    OUT_SCALE["$name"]=$(scale_for "$name" "${HEIGHT[$name]}")
+    OUT_H["$name"]=$(eff_width "${HEIGHT[$name]}" "${OUT_SCALE[$name]}")
+    if [ "${OUT_H[$name]}" -gt "$max_h" ]; then
+        max_h="${OUT_H[$name]}"
+    fi
+done
+
+# Second pass: lay them out left-to-right, aligned at the top or the bottom.
 x=0
 for name in "${placement[@]}"; do
-    scale=$(scale_for "$name" "${HEIGHT[$name]}")
-    apply_output "$name" "${MODE[$name]}" "$scale" "$x" 0
+    scale="${OUT_SCALE[$name]}"
+    y=0
+    if [ "$ALIGN" = "bottom" ]; then
+        y=$(( max_h - ${OUT_H[$name]} ))
+    fi
+    apply_output "$name" "${MODE[$name]}" "$scale" "$x" "$y"
     x=$(( x + $(eff_width "${WIDTH[$name]}" "$scale") ))
 done

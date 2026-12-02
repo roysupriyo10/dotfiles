@@ -96,27 +96,55 @@ follow_nvim() {
   pkill -USR1 -x nvim 2>/dev/null || true
 }
 
-# Desktop wallpaper (macOS), opt-in per account: points to
+# Desktop wallpaper (macOS and Linux/sway). Each profile can choose its own
+# image per mode; on Linux the repo's Wallpapers/appearance-<mode>.png is the
+# default, while macOS changes nothing unless chosen. The choice points to
 # ~/.config/appearance/wallpaper-<mode> (a symlink to, or file containing, an
 # image path). Nothing in the repo creates these, so accounts that don't want
 # their wallpaper managed (e.g. work) simply never set them up:
 #   mkdir -p ~/.config/appearance
 #   ln -s ~/dotfiles/Wallpapers/appearance-dark.png  ~/.config/appearance/wallpaper-dark
 #   ln -s ~/dotfiles/Wallpapers/appearance-light.png ~/.config/appearance/wallpaper-light
+
+# Linux (sway): repoint ~/.config/appearance/wallpaper-current at the image and
+# apply it to every output. sway's config uses wallpaper-current as the
+# background path, so a config reload keeps the right image too.
+wallpaper_sway() {
+  img=$1
+  cur="${XDG_CONFIG_HOME:-$HOME/.config}/appearance/wallpaper-current"
+  relink "$img" "$cur" || return 0
+  command -v swaymsg >/dev/null 2>&1 || return 0
+  if [ -z "${SWAYSOCK:-}" ]; then
+    # Not started from inside sway (e.g. a watcher service): find its socket.
+    SWAYSOCK=$(ls "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/sway-ipc.*.sock 2>/dev/null | head -n1)
+    [ -n "$SWAYSOCK" ] || return 0
+    export SWAYSOCK
+  fi
+  swaymsg output '*' bg "$cur" fill >/dev/null 2>&1 || true
+}
+
 follow_wallpaper() {
-  [ "$(uname)" = Darwin ] || return 0
   ref="${XDG_CONFIG_HOME:-$HOME/.config}/appearance/wallpaper-$mode"
-  [ -e "$ref" ] || return 0
-  if [ -L "$ref" ]; then
+  if [ ! -e "$ref" ]; then
+    # Sway shows a wallpaper either way: without a choice of the profile's own,
+    # it uses the repo's default for the mode. macOS stays opt-in.
+    [ "$(uname)" = Linux ] || return 0
+    img="${DOTFILES:-$HOME/dotfiles}/Wallpapers/appearance-$mode.png"
+  elif [ -L "$ref" ]; then
     img=$(readlink "$ref")
     case "$img" in /*) ;; *) img="$(dirname "$ref")/$img" ;; esac
   else
     img=$(head -n1 "$ref")
   fi
   [ -f "$img" ] || return 0
-  current=$(osascript -e 'tell application "System Events" to get picture of first desktop' 2>/dev/null)
-  [ "$current" = "$img" ] && return 0
-  osascript -e "tell application \"System Events\" to set picture of every desktop to POSIX file \"$img\"" >/dev/null 2>&1 || true
+  case "$(uname)" in
+    Darwin)
+      current=$(osascript -e 'tell application "System Events" to get picture of first desktop' 2>/dev/null)
+      [ "$current" = "$img" ] && return 0
+      osascript -e "tell application \"System Events\" to set picture of every desktop to POSIX file \"$img\"" >/dev/null 2>&1 || true
+      ;;
+    Linux) wallpaper_sway "$img" ;;
+  esac
 }
 
 # Claude Code: `theme` in settings.json. Prefers the dotfiles custom theme
