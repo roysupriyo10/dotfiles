@@ -161,5 +161,39 @@ echo "failed:$FAILED_HOOKS"
         )
 
 
+class FirecrawlTests(unittest.TestCase):
+    def run_lib(self, commands, env_sh=None):
+        with tempfile.TemporaryDirectory(prefix="firecrawl-test-") as home:
+            if env_sh is not None:
+                (Path(home) / ".config/dotfiles").mkdir(parents=True)
+                (Path(home) / ".config/dotfiles/env.sh").write_text(env_sh)
+            return subprocess.run(
+                ["bash", "-c", 'source "$1/install/lib/firecrawl.sh"; ' + commands, "test", str(REPO)],
+                capture_output=True, text=True, env={**os.environ, "HOME": home},
+            )
+
+    def test_statice_is_the_default_and_env_sh_overrides_it(self):
+        self.assertEqual(self.run_lib("_firecrawl_settings").stdout, "http://statice:3002\t\n")
+        result = self.run_lib(
+            "_firecrawl_settings",
+            "FIRECRAWL_API_URL=http://other:3002\nFIRECRAWL_API_KEY=fc-test\n",
+        )
+        self.assertEqual(result.stdout, "http://other:3002\tfc-test\n")
+
+    def test_the_shells_use_the_same_default_address(self):
+        default = self.run_lib('printf %s "$FIRECRAWL_DEFAULT_URL"').stdout
+        for rc in (".zshrc", ".bashrc"):
+            with self.subTest(rc=rc):
+                self.assertIn(f'FIRECRAWL_API_URL:-{default}', (REPO / rc).read_text())
+
+    def test_the_key_is_passed_only_when_set(self):
+        import json
+        bare = json.loads(self.run_lib('_firecrawl_server http://statice:3002 ""').stdout)
+        self.assertEqual(bare["env"], {"FIRECRAWL_API_URL": "http://statice:3002"})
+        self.assertEqual(bare["args"][1], "firecrawl-mcp@" + self.run_lib('printf %s "$FIRECRAWL_MCP_VERSION"').stdout)
+        keyed = json.loads(self.run_lib("_firecrawl_server http://x fc-1").stdout)
+        self.assertEqual(keyed["env"]["FIRECRAWL_API_KEY"], "fc-1")
+
+
 if __name__ == "__main__":
     unittest.main()

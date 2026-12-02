@@ -36,6 +36,7 @@ run_hook() {
     agy) run_hook_agy ;;
     codex) run_hook_codex ;;
     rpaste) run_hook_rpaste ;;
+    firecrawl) run_hook_firecrawl ;;
     tmux-plugins) run_hook_tmux_plugins ;;
     ssh-server) run_hook_ssh_server ;;
     ssh-client) run_hook_ssh_client ;;

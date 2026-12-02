@@ -17,6 +17,9 @@ export FZF_DEFAULT_OPTS_FILE="$HOME/.config/fzf/theme"
 # Profile-only settings (AWS profile, service addresses), written from
 # dotfiles-private; never part of this repo.
 [ -r "$HOME/.config/dotfiles/env.sh" ] && . "$HOME/.config/dotfiles/env.sh"
+# Firecrawl CLI: the self-hosted server on statice unless env.sh sets another
+# (the default is shared with install/lib/firecrawl.sh).
+export FIRECRAWL_API_URL="${FIRECRAWL_API_URL:-http://statice:3002}"
 
 DOTFILES="${DOTFILES:-$HOME/dotfiles}"
 

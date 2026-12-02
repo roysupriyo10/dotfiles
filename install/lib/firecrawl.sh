@@ -1,0 +1,108 @@
+# Firecrawl — the self-hosted scraper on statice, for the CLI and for every
+# agent (Claude Code, Codex, Antigravity).
+#
+# The address isn't secret, so it has a default here and in .zshrc/.bashrc
+# (keep the three in step). ~/.config/dotfiles/env.sh, written from
+# dotfiles-private, can set FIRECRAWL_API_URL, and FIRECRAWL_API_KEY for a
+# server that needs one. The CLI reads FIRECRAWL_API_URL from the shell; without
+# it, it would quietly use Firecrawl's cloud service.
+#
+# No skills: `firecrawl init` and `firecrawl setup` are never run. Versions are
+# pinned; change them here to update.
+
+FIRECRAWL_CLI_VERSION=1.30.0
+FIRECRAWL_MCP_VERSION=3.42.0
+FIRECRAWL_DEFAULT_URL=http://statice:3002
+
+# Prints "url<TAB>key" from env.sh, falling back to the default address.
+_firecrawl_settings() {
+  (
+    FIRECRAWL_API_URL="" FIRECRAWL_API_KEY=""
+    if [ -r "$HOME/.config/dotfiles/env.sh" ]; then
+      . "$HOME/.config/dotfiles/env.sh" >/dev/null 2>&1 || true
+    fi
+    printf '%s\t%s\n' "${FIRECRAWL_API_URL:-$FIRECRAWL_DEFAULT_URL}" "${FIRECRAWL_API_KEY:-}"
+  )
+}
+
+_firecrawl_node_ready() {
+  command -v node >/dev/null 2>&1 && command -v npx >/dev/null 2>&1 || return 1
+  [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 22 ]
+}
+
+_firecrawl_cli() {
+  if [ "$(FIRECRAWL_NO_UPDATE_CHECK=1 firecrawl --version 2>/dev/null)" != "$FIRECRAWL_CLI_VERSION" ]; then
+    log "installing firecrawl-cli $FIRECRAWL_CLI_VERSION"
+    if command -v pnpm >/dev/null 2>&1; then
+      pnpm add -g "firecrawl-cli@$FIRECRAWL_CLI_VERSION" >/dev/null || return 1
+    else
+      npm install -g "firecrawl-cli@$FIRECRAWL_CLI_VERSION" >/dev/null || return 1
+    fi
+    hash -r
+  fi
+  # Versions come from here, not from the CLI updating itself.
+  FIRECRAWL_NO_UPDATE_CHECK=1 firecrawl update --disable-auto >/dev/null 2>&1 || true
+}
+
+# The stdio server definition every agent gets, as JSON.
+_firecrawl_server() {
+  jq -nc --arg version "$FIRECRAWL_MCP_VERSION" --arg url "$1" --arg key "$2" '{
+    type: "stdio", command: "npx", args: ["-y", ("firecrawl-mcp@" + $version)],
+    env: ({FIRECRAWL_API_URL: $url} + (if $key == "" then {} else {FIRECRAWL_API_KEY: $key} end))
+  }'
+}
+
+_firecrawl_claude() {
+  server=$1
+  if jq -e --argjson want "$server" '.mcpServers.firecrawl == $want' "$HOME/.claude.json" >/dev/null 2>&1; then
+    return 0
+  fi
+  log "adding the Firecrawl connector to Claude Code"
+  claude mcp remove -s user firecrawl >/dev/null 2>&1 || true
+  claude mcp add-json -s user firecrawl "$server" >/dev/null
+}
+
+_firecrawl_codex() {
+  server=$1
+  current=$(codex mcp get firecrawl --json 2>/dev/null \
+    | jq -c '{type: "stdio", command: .transport.command, args: .transport.args, env: .transport.env}' 2>/dev/null) || current=""
+  if [ -n "$current" ] && jq -en --argjson a "$current" --argjson b "$server" '$a == $b' >/dev/null; then
+    return 0
+  fi
+  log "adding the Firecrawl connector to Codex"
+  codex mcp remove firecrawl >/dev/null 2>&1 || true
+  set -- $(printf '%s' "$server" | jq -r '.env | to_entries[] | "--env=\(.key)=\(.value)"')
+  codex mcp add "$@" firecrawl -- npx -y "firecrawl-mcp@$FIRECRAWL_MCP_VERSION" >/dev/null 2>&1
+}
+
+# agy's add also updates, so it only runs when the stored entry differs.
+_firecrawl_agy() {
+  server=$1 config="$HOME/.gemini/config/mcp_config.json"
+  if jq -e --argjson want "$server" \
+      '.mcpServers.firecrawl | {type: "stdio", command, args, env} == $want' "$config" >/dev/null 2>&1; then
+    return 0
+  fi
+  log "adding the Firecrawl connector to Antigravity"
+  set -- $(printf '%s' "$server" | jq -r '.env | to_entries[] | "--env=\(.key)=\(.value)"')
+  agy mcp add "$@" firecrawl -- npx -y "firecrawl-mcp@$FIRECRAWL_MCP_VERSION" >/dev/null
+}
+
+run_hook_firecrawl() {
+  require_cmd jq "the Firecrawl step" || return 1
+  if ! _firecrawl_node_ready; then
+    log "warning: Firecrawl needs Node 22 or newer (fnm) — skipping" >&2
+    return 1
+  fi
+  settings=$(_firecrawl_settings)
+  url=${settings%%"	"*} key=${settings#*"	"}
+  server=$(_firecrawl_server "$url" "$key")
+  failed=""
+  _firecrawl_cli || failed="$failed cli"
+  if command -v claude >/dev/null 2>&1; then _firecrawl_claude "$server" || failed="$failed claude"; fi
+  if command -v codex >/dev/null 2>&1; then _firecrawl_codex "$server" || failed="$failed codex"; fi
+  if command -v agy >/dev/null 2>&1; then _firecrawl_agy "$server" || failed="$failed agy"; fi
+  if [ -n "$failed" ]; then
+    log "warning: Firecrawl setup failed for:$failed" >&2
+    return 1
+  fi
+}
