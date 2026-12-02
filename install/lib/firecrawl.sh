@@ -121,7 +121,10 @@ _firecrawl_agy() {
   fi
   log "adding the Firecrawl connector to Antigravity"
   set -- $(printf '%s' "$server" | jq -r '.env | to_entries[] | "--env=\(.key)=\(.value)"')
-  agy mcp add "$@" firecrawl -- npx -y "firecrawl-mcp@$FIRECRAWL_MCP_VERSION" >/dev/null
+  # agy can update itself on any run and abort that command; its own switch
+  # holds the update for this one call only.
+  AGY_CLI_DISABLE_AUTO_UPDATE=1 agy mcp add "$@" firecrawl -- npx -y "firecrawl-mcp@$FIRECRAWL_MCP_VERSION" >/dev/null
+  _firecrawl_agy_ok "$server"
 }
 
 run_hook_firecrawl() {
