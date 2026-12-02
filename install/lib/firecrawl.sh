@@ -30,8 +30,27 @@ _firecrawl_node_ready() {
   [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 22 ]
 }
 
+# Where this step installs the CLI: pnpm's global bin, or npm's without pnpm.
+_firecrawl_cli_path() {
+  if command -v pnpm >/dev/null 2>&1; then
+    printf '%s/firecrawl\n' "$(pnpm bin -g 2>/dev/null)"
+  else
+    printf '%s/bin/firecrawl\n' "$(npm prefix -g 2>/dev/null)"
+  fi
+}
+
+# Prints why when the CLI isn't the pinned one, first on PATH.
+_firecrawl_cli_problem() {
+  want=$(_firecrawl_cli_path)
+  if [ "$(FIRECRAWL_NO_UPDATE_CHECK=1 "$want" --version 2>/dev/null)" != "$FIRECRAWL_CLI_VERSION" ]; then
+    echo "firecrawl CLI $FIRECRAWL_CLI_VERSION isn't installed"
+  elif [ "$(command -v firecrawl)" != "$want" ]; then
+    echo "another firecrawl ($(command -v firecrawl)) comes first on PATH; remove it, e.g. npm uninstall -g firecrawl-cli"
+  fi
+}
+
 _firecrawl_cli() {
-  if [ "$(FIRECRAWL_NO_UPDATE_CHECK=1 firecrawl --version 2>/dev/null)" != "$FIRECRAWL_CLI_VERSION" ]; then
+  if [ "$(FIRECRAWL_NO_UPDATE_CHECK=1 "$(_firecrawl_cli_path)" --version 2>/dev/null)" != "$FIRECRAWL_CLI_VERSION" ]; then
     log "installing firecrawl-cli $FIRECRAWL_CLI_VERSION"
     if command -v pnpm >/dev/null 2>&1; then
       pnpm add -g "firecrawl-cli@$FIRECRAWL_CLI_VERSION" >/dev/null || return 1
@@ -41,7 +60,12 @@ _firecrawl_cli() {
     hash -r
   fi
   # Versions come from here, not from the CLI updating itself.
-  FIRECRAWL_NO_UPDATE_CHECK=1 firecrawl update --disable-auto >/dev/null 2>&1 || true
+  FIRECRAWL_NO_UPDATE_CHECK=1 "$(_firecrawl_cli_path)" update --disable-auto >/dev/null 2>&1 || true
+  problem=$(_firecrawl_cli_problem)
+  if [ -n "$problem" ]; then
+    log "warning: $problem" >&2
+    return 1
+  fi
 }
 
 # The stdio server definition every agent gets, as JSON.
@@ -120,11 +144,8 @@ check_hook_firecrawl() {
   settings=$(_firecrawl_settings)
   url=${settings%%"	"*} key=${settings#*"	"}
   server=$(_firecrawl_server "$url" "$key")
-  if [ "$(FIRECRAWL_NO_UPDATE_CHECK=1 firecrawl --version 2>/dev/null)" = "$FIRECRAWL_CLI_VERSION" ]; then
-    check_ok "firecrawl CLI $FIRECRAWL_CLI_VERSION ($url)"
-  else
-    check_bad "firecrawl CLI $FIRECRAWL_CLI_VERSION"
-  fi
+  problem=$(_firecrawl_cli_problem)
+  if [ -z "$problem" ]; then check_ok "firecrawl CLI $FIRECRAWL_CLI_VERSION ($url)"; else check_bad "$problem"; fi
   for agent in claude codex agy; do
     command -v "$agent" >/dev/null 2>&1 || continue
     if "_firecrawl_${agent}_ok" "$server"; then check_ok "Firecrawl connector in $agent"; else check_bad "Firecrawl connector in $agent"; fi
