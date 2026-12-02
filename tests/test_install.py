@@ -272,7 +272,7 @@ class SymlinkTests(unittest.TestCase):
             self.assertEqual(list((root / "old").iterdir()), [])
             self.assertTrue((root / "real").is_dir() and not (root / "real").is_symlink())
             self.assertEqual(list((root / "real").iterdir()), [])
-            self.assertIn("is a directory", result.stdout)
+            self.assertIn("is a directory", result.stderr)
 
 
 if __name__ == "__main__":
