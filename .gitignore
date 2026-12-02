@@ -31,3 +31,6 @@ research
 # per machine, written by nwg-displays
 /sway/outputs
 /sway/workspaces
+
+# dotfiles-private, cloned here by install/lib/private.sh
+/private/

@@ -195,5 +195,40 @@ class FirecrawlTests(unittest.TestCase):
         self.assertEqual(keyed["env"]["FIRECRAWL_API_KEY"], "fc-1")
 
 
+class PrivateRepoTests(unittest.TestCase):
+    def run_hook(self, url, dotfiles):
+        script = 'INSTALL_DIR=$1/install; DOTFILES=$2; log() { echo "log: $*"; }; source "$1/install/lib/private.sh"; run_hook_private'
+        return subprocess.run(
+            ["bash", "-c", script, "test", str(REPO), dotfiles],
+            capture_output=True, text=True, env={**os.environ, "DOTFILES_PRIVATE_URL": url},
+        )
+
+    def test_unreadable_repo_is_skipped(self):
+        with tempfile.TemporaryDirectory() as dotfiles:
+            result = self.run_hook(dotfiles + "/missing.git", dotfiles)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("using defaults", result.stdout)
+            self.assertFalse((Path(dotfiles) / "private").exists())
+
+    def test_readable_repo_is_cloned_updated_and_run(self):
+        with tempfile.TemporaryDirectory() as root:
+            source, dotfiles = Path(root) / "source", Path(root) / "dotfiles"
+            dotfiles.mkdir()
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"]
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            installer = source / "install.sh"
+            installer.write_text('#!/bin/sh\necho "ran $(cat "$(dirname "$0")/version")"\n')
+            installer.chmod(0o755)
+            (source / "version").write_text("1")
+            subprocess.run(git + ["-C", str(source), "add", "-A"], check=True)
+            subprocess.run(git + ["-C", str(source), "commit", "-qm", "one"], check=True)
+            first = self.run_hook(str(source), str(dotfiles))
+            self.assertIn("ran 1", first.stdout, first.stderr)
+            (source / "version").write_text("2")
+            subprocess.run(git + ["-C", str(source), "commit", "-qam", "two"], check=True)
+            second = self.run_hook(str(source), str(dotfiles))
+            self.assertIn("ran 2", second.stdout, second.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

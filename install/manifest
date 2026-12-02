@@ -39,6 +39,7 @@ HOOK claude
 HOOK agy
 HOOK codex
 HOOK rpaste
+HOOK private
 HOOK firecrawl
 HOOK tmux-plugins
 HOOK ssh-server

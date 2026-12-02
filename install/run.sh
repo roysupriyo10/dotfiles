@@ -63,6 +63,8 @@ SYNC=1
 . "$INSTALL_DIR/lib/agy.sh"
 # shellcheck source=lib/rpaste.sh
 . "$INSTALL_DIR/lib/rpaste.sh"
+# shellcheck source=lib/private.sh
+. "$INSTALL_DIR/lib/private.sh"
 # shellcheck source=lib/firecrawl.sh
 . "$INSTALL_DIR/lib/firecrawl.sh"
 # shellcheck source=lib/tmux-plugins.sh
