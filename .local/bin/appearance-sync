@@ -111,7 +111,10 @@ follow_nvim() {
 # background path, so a config reload keeps the right image too.
 wallpaper_sway() {
   img=$1
+  # Only Sway reads it; headless machines have nothing to set.
+  command -v sway >/dev/null 2>&1 || return 0
   cur="${XDG_CONFIG_HOME:-$HOME/.config}/appearance/wallpaper-current"
+  mkdir -p "$(dirname "$cur")"
   relink "$img" "$cur" || return 0
   command -v swaymsg >/dev/null 2>&1 || return 0
   if [ -z "${SWAYSOCK:-}" ]; then
