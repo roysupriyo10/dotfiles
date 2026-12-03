@@ -1,13 +1,8 @@
 [Unit]
-Description=Adjust Sway outputs when the laptop lid opens or closes
-PartOf=sway-session.target
-After=sway-session.target
+Description=Keep the laptop panel off while docked (lid closed + AC or external display)
 
 [Service]
 Type=simple
 ExecStart=%h/.config/sway/scripts/handle-lid.sh
-Restart=on-failure
+Restart=always
 RestartSec=2
-
-[Install]
-WantedBy=sway-session.target
