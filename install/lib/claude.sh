@@ -2,7 +2,8 @@
 # .local/bin/agent-statusline, mirrored to ~/.local/bin by the manifest.
 # Custom themes (.claude/themes/*.json) are copied (not linked — Claude Code
 # rejects symlinked theme files) into ~/.claude/themes and selected per system
-# appearance by appearance-sync (custom:<slug>).
+# appearance by appearance-sync, which keeps custom:gruvbox selected and
+# rewrites ~/.claude/themes/gruvbox.json per mode so open sessions repaint live.
 
 run_hook_claude() {
   CLAUDE_HOME="${CLAUDE_HOME:-$HOME/.claude}"

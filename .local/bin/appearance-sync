@@ -150,17 +150,30 @@ follow_wallpaper() {
   esac
 }
 
-# Claude Code: `theme` in settings.json. Prefers the dotfiles custom theme
-# for the mode (custom:<family>-<mode>, installed to ~/.claude/themes by the
-# claude install hook); otherwise swaps only the dark/light base of the current
-# value, preserving any -daltonized/-ansi suffix.
+# Claude Code: running sessions read `theme` from settings.json only at
+# startup, but they watch ~/.claude/themes and repaint when a theme file
+# changes. So with the dotfiles custom theme installed, the selection stays
+# fixed at custom:<family> and the mode's palette is written into
+# ~/.claude/themes/<family>.json; every open session follows within a moment.
+# Otherwise it swaps only the dark/light base of the current value, preserving
+# any -daltonized/-ansi suffix (that path still needs a restart to show).
 follow_claude() {
   settings="$HOME/.claude/settings.json"
+  themes="$HOME/.claude/themes"
+  family=gruvbox
   [ -f "$settings" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   current=$(jq -r '.theme // "dark"' "$settings")
-  if [ -f "$HOME/.claude/themes/gruvbox-$mode.json" ]; then
-    want="custom:gruvbox-$mode"
+  if [ -f "$themes/$family-$mode.json" ]; then
+    want="custom:$family"
+    live="$themes/$family.json"
+    tmp=$(mktemp) || return 0
+    if jq --arg n "Gruvbox (follows appearance)" '.name = $n' \
+        "$themes/$family-$mode.json" > "$tmp" && ! cmp -s "$tmp" "$live"; then
+      # write in place so the watcher sees a change to the same file
+      cat "$tmp" > "$live"
+    fi
+    rm -f "$tmp"
   else
     suffix=${current#dark}; suffix=${suffix#light}
     want="$mode$suffix"
