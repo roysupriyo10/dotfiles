@@ -256,6 +256,119 @@ class CheckTests(unittest.TestCase):
             self.assertFalse((root / "home/missing").exists())
 
 
+class SubmoduleTrackingTests(unittest.TestCase):
+    """A dotfiles commit and the submodule commits it points at travel together."""
+
+    GIT_ENV = {
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.invalid",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        # Submodules are cloned from local paths here.
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "protocol.file.allow",
+        "GIT_CONFIG_VALUE_0": "always",
+    }
+
+    def git(self, cwd, *args):
+        result = subprocess.run(
+            ["git", "-C", str(cwd), *args], capture_output=True, text=True, env={**os.environ, **self.GIT_ENV}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def make_repos(self, root):
+        """dotfiles (pushed to dotfiles.git) with one submodule `sub` (pushed to sub.git)."""
+        for bare in ("sub.git", "dotfiles.git"):
+            self.git(root, "init", "-q", "--bare", "-b", "master", bare)
+        self.git(root, "clone", "-q", "sub.git", "seed")
+        (root / "seed/file").write_text("one\n")
+        self.git(root / "seed", "add", "file")
+        self.git(root / "seed", "commit", "-q", "-m", "first")
+        self.git(root / "seed", "push", "-q", "origin", "HEAD:master")
+        self.git(root, "clone", "-q", "dotfiles.git", "dotfiles")
+        dotfiles = root / "dotfiles"
+        self.git(dotfiles, "submodule", "--quiet", "add", str(root / "sub.git"), "sub")
+        self.git(dotfiles, "commit", "-q", "-m", "add sub")
+        self.git(dotfiles, "push", "-q", "origin", "HEAD:master")
+        return dotfiles
+
+    def commit_in_submodule_and_record_it(self, dotfiles):
+        (dotfiles / "sub/file").write_text("two\n")
+        self.git(dotfiles / "sub", "commit", "-q", "-am", "local only")
+        self.git(dotfiles, "commit", "-q", "-am", "point at the new sub commit")
+        return self.git(dotfiles / "sub", "rev-parse", "HEAD")
+
+    def run_lib(self, dotfiles, commands):
+        script = (
+            'DOTFILES=$2; INSTALL_DIR=$1/install; OS=$(uname); log() { echo "$*"; }; '
+            'for f in common parse submodules check; do source "$1/install/lib/$f.sh"; done; ' + commands
+        )
+        return subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script, "test", str(REPO), str(dotfiles)],
+            capture_output=True,
+            text=True,
+            env={**os.environ, **self.GIT_ENV},
+        )
+
+    def test_a_pointer_to_an_unpushed_submodule_commit_is_reported_and_counted(self):
+        with tempfile.TemporaryDirectory() as root:
+            dotfiles = self.make_repos(Path(root))
+            before = self.run_lib(dotfiles, 'submodule_publish_state sub; echo; configure_submodule_git >/dev/null; check_submodules; echo "problems=$CHECK_PROBLEMS"')
+            self.assertEqual(before.stdout.splitlines()[0], "published", before.stderr)
+            self.assertIn("problems=0", before.stdout)
+
+            self.commit_in_submodule_and_record_it(dotfiles)
+            local_only = self.run_lib(dotfiles, 'submodule_publish_state sub; echo; check_submodules; echo "problems=$CHECK_PROBLEMS"')
+            self.assertEqual(local_only.stdout.splitlines()[0], "unpublished", local_only.stderr)
+            self.assertIn("MISSING  sub: the commit dotfiles points at isn't on GitHub", local_only.stderr)
+            self.assertIn("problems=1", local_only.stdout)
+
+            self.git(dotfiles / "sub", "push", "-q", "origin", "HEAD:master")
+            pushed = self.run_lib(dotfiles, "submodule_publish_state sub")
+            self.assertEqual(pushed.stdout, "published", pushed.stderr)
+
+    def test_an_unreachable_remote_is_unknown_not_a_problem(self):
+        with tempfile.TemporaryDirectory() as root:
+            dotfiles = self.make_repos(Path(root))
+            self.commit_in_submodule_and_record_it(dotfiles)
+            self.git(dotfiles / "sub", "remote", "set-url", "origin", str(Path(root) / "gone.git"))
+            result = self.run_lib(dotfiles, 'configure_submodule_git >/dev/null; submodule_publish_state sub; echo; check_submodules; echo "problems=$CHECK_PROBLEMS"')
+            self.assertEqual(result.stdout.splitlines()[0], "unknown", result.stderr)
+            self.assertIn("couldn't reach its repository", result.stdout)
+            self.assertIn("problems=0", result.stdout)
+
+    def test_the_settings_are_applied_once_and_checked(self):
+        with tempfile.TemporaryDirectory() as root:
+            dotfiles = self.make_repos(Path(root))
+            unset = self.run_lib(dotfiles, 'check_submodules; echo "problems=$CHECK_PROBLEMS"')
+            self.assertIn("MISSING  git push.recurseSubmodules = on-demand", unset.stderr)
+            self.assertIn("problems=2", unset.stdout)
+
+            first = self.run_lib(dotfiles, "configure_submodule_git; configure_submodule_git")
+            self.assertEqual(first.stdout.count("git: setting"), 2, first.stdout)
+            self.assertEqual(self.git(dotfiles, "config", "--local", "push.recurseSubmodules"), "on-demand")
+            self.assertEqual(self.git(dotfiles, "config", "--local", "diff.submodule"), "log")
+            again = self.run_lib(dotfiles, 'configure_submodule_git; check_submodules; echo "problems=$CHECK_PROBLEMS"')
+            self.assertNotIn("git: setting", again.stdout)
+            self.assertIn("problems=0", again.stdout)
+
+    def test_pushing_dotfiles_then_carries_the_submodule_commit(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            dotfiles = self.make_repos(root)
+            self.run_lib(dotfiles, "configure_submodule_git")
+            commit = self.commit_in_submodule_and_record_it(dotfiles)
+            missing = subprocess.run(["git", "-C", str(root / "sub.git"), "cat-file", "-e", commit], capture_output=True)
+            self.assertNotEqual(missing.returncode, 0)
+
+            self.git(dotfiles, "push", "-q", "origin", "HEAD:master")
+            self.git(root / "sub.git", "cat-file", "-e", commit)
+            self.assertEqual(self.git(root / "dotfiles.git", "rev-parse", "master"), self.git(dotfiles, "rev-parse", "HEAD"))
+
+
 class SymlinkTests(unittest.TestCase):
     def test_links_never_land_inside_directories(self):
         with tempfile.TemporaryDirectory() as root:

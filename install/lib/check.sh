@@ -35,10 +35,28 @@ check_repo() {
 
 check_submodules() {
   log "submodules"
-  git -C "$DOTFILES" submodule status 2>/dev/null | while read -r line; do
-    path=$(printf '%s' "$line" | awk '{ print $2 }')
+  # A `for`, not a pipe into `while`: the pipe's subshell would lose check_bad's count.
+  for path in $(git -C "$DOTFILES" submodule status 2>/dev/null | awk '{ print $2 }'); do
     reason=$(submodule_status_reason "$path")
-    if [ "$reason" = ok ]; then check_ok "$path"; else check_bad "$path: $reason"; fi
+    if [ "$reason" != ok ]; then
+      check_bad "$path: $reason"
+      continue
+    fi
+    case "$(submodule_publish_state "$path")" in
+      unpublished) check_bad "$path: the commit dotfiles points at isn't on GitHub; push it from the machine that has it" ;;
+      published) check_ok "$path" ;;
+      *)
+        check_ok "$path"
+        check_note "$path: couldn't reach its repository to confirm that commit is on GitHub"
+        ;;
+    esac
+  done
+  for setting in $SUBMODULE_GIT_SETTINGS; do
+    if submodule_git_setting_applied "$setting"; then
+      check_ok "git ${setting%%=*} = ${setting#*=}"
+    else
+      check_bad "git ${setting%%=*} = ${setting#*=} (for the dotfiles checkout)"
+    fi
   done
 }
 

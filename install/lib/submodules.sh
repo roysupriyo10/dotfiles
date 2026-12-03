@@ -49,6 +49,67 @@ submodules_ready() {
   return 0
 }
 
+# The commit dotfiles records for a submodule (the pointer in HEAD).
+submodule_recorded_commit() {
+  git -C "$DOTFILES" rev-parse -q --verify "HEAD:$1" 2>/dev/null
+}
+
+# Whether that commit is on the submodule's own remote. A pointer pushed
+# without its commit leaves every other machine unable to check the submodule
+# out. Nothing is fetched. Prints one of:
+#   published    a remote-tracking branch here contains it, or a branch or tag
+#                on the remote points straight at it
+#   unpublished  the remote answered and no branch or tag there has it
+#   unknown      the remote couldn't be reached to ask
+submodule_publish_state() {
+  path=$1
+  commit=$(submodule_recorded_commit "$path") || {
+    printf 'unknown'
+    return 0
+  }
+  if [ -n "$(git -C "$DOTFILES/$path" branch -r --contains "$commit" 2>/dev/null)" ]; then
+    printf 'published'
+    return 0
+  fi
+  tips=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" \
+    git -C "$DOTFILES/$path" ls-remote --heads --tags origin 2>/dev/null | cut -f1) || tips=
+  # Matched with `case`, not a pipe into grep: under pipefail an early grep exit
+  # on a long ref list would read as "no match".
+  case "
+$tips
+" in
+    "
+
+") printf 'unknown' ;;
+    *"
+$commit
+"*) printf 'published' ;;
+    *) printf 'unpublished' ;;
+  esac
+}
+
+# Git settings for the dotfiles checkout itself (repo-local, so nothing outside
+# it changes), so a dotfiles commit and the submodule commits it points at
+# travel together:
+#   push.recurseSubmodules=on-demand  pushing dotfiles first pushes the submodule
+#                                     commits it refers to, and stops if it can't
+#   diff.submodule=log                log -p / show / diff list those commits by
+#                                     subject instead of as two hashes
+SUBMODULE_GIT_SETTINGS="push.recurseSubmodules=on-demand diff.submodule=log"
+
+# $1 is one key=value from SUBMODULE_GIT_SETTINGS.
+submodule_git_setting_applied() {
+  [ "$(git -C "$DOTFILES" config --local --get "${1%%=*}" 2>/dev/null)" = "${1#*=}" ]
+}
+
+configure_submodule_git() {
+  for setting in $SUBMODULE_GIT_SETTINGS; do
+    submodule_git_setting_applied "$setting" && continue
+    log "git: setting ${setting%%=*} to ${setting#*=} for this checkout"
+    git -C "$DOTFILES" config --local "${setting%%=*}" "${setting#*=}"
+  done
+}
+
 ensure_submodules() {
   status=$(git -C "$DOTFILES" submodule status --recursive 2>/dev/null) || return 0
   [ -n "$status" ] || return 0

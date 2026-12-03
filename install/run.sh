@@ -7,7 +7,8 @@
 #
 # Phases:
 #   0. git pull (skipped with --no-sync; bootstrap.sh already pulled)
-#   1. submodules (init missing only; never reset deviated checkouts)
+#   1. submodules (init missing only; never reset deviated checkouts), and the
+#      git settings that make a dotfiles push carry the submodule commits
 #   2. lndir
 #   3. toolchain (fnm/node, pnpm, rustup, PKG tools, tm)
 #   4. manifest: LINK + MIRROR (skipped when submodule-deps not ready)
@@ -104,6 +105,7 @@ if [ "$SYNC" = 1 ]; then
   sync_dotfiles
 fi
 ensure_submodules
+configure_submodule_git
 install_env
 ensure_lndir
 
