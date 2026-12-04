@@ -7,7 +7,7 @@ dnsrecord=bael.supriyo.cloud
 
 ## Cloudflare authentication details
 cloudflare_auth_email=roysupriyo10@gmail.com
-cloudflare_auth_key=$(pass show apitokens/cloudflare)
+cloudflare_auth_key=$(gopass show -o apitokens/cloudflare)
 
 
 # Get the current external IPv6 address

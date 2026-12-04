@@ -1,0 +1,4 @@
+[mounts]
+	path = ~/.password-store
+[autosync]
+	interval = 10m

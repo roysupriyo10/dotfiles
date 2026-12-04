@@ -18,6 +18,7 @@ PKG fd fd
 PKG neovim nvim
 PKG jq jq
 PKG go go
+PKG gopass gopass
 CUSTOM rustup
 CUSTOM tmux-manager
 LINUX PKG ydotool ydotool

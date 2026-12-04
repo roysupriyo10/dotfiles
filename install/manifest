@@ -18,6 +18,7 @@ LINK bat ${HOME}/.config/bat
 LINK fzf ${HOME}/.config/fzf
 LINK tmux ${HOME}/.config/tmux
 LINK nvim ${HOME}/.config/nvim
+LINK gopass ${HOME}/.config/gopass
 MIRROR .local/bin ${HOME}/.local/bin
 
 LINUX LINK .zprofile ${HOME}/.zprofile
