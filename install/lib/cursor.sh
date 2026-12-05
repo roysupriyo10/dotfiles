@@ -38,6 +38,7 @@ run_hook() {
     rpaste) run_hook_rpaste ;;
     private) run_hook_private ;;
     firecrawl) run_hook_firecrawl ;;
+    gopass) run_hook_gopass ;;
     tmux-plugins) run_hook_tmux_plugins ;;
     ssh-server) run_hook_ssh_server ;;
     ssh-client) run_hook_ssh_client ;;

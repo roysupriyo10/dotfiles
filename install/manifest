@@ -42,6 +42,7 @@ HOOK codex
 HOOK rpaste
 HOOK private
 HOOK firecrawl
+HOOK gopass
 HOOK tmux-plugins
 HOOK ssh-server
 HOOK ssh-client

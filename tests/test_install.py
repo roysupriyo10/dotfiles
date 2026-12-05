@@ -413,5 +413,44 @@ class FirecrawlAgyLinkTests(unittest.TestCase):
             self.assertEqual(shared.read_text(), '{"mcpServers": {"other": {"command": "x"}}}')
 
 
+class GopassStoreTests(unittest.TestCase):
+    def run_step(self, home, command="run_hook_gopass"):
+        script = (
+            'log() { echo "$*"; }; check_ok() { echo "ok $*"; }; check_note() { echo "note $*"; }; '
+            'check_bad() { echo "bad $*"; }; source "$1/install/lib/gopass.sh"; ' + command
+        )
+        return subprocess.run(
+            ["bash", "-c", script, "test", str(REPO)], capture_output=True, text=True,
+            env={**os.environ, "HOME": str(home), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"},
+        )
+
+    def pull_setting(self, store):
+        result = subprocess.run(
+            ["git", "-C", str(store), "config", "--local", "--get", "pull.rebase"], capture_output=True, text=True
+        )
+        return result.stdout.strip()
+
+    def test_a_store_made_by_pass_gets_the_pull_setting_gopass_needs(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = Path(home) / ".password-store"
+            subprocess.run(["git", "init", "-q", str(store)], check=True)
+            self.assertTrue(self.run_step(home, "check_hook_gopass").stdout.startswith("bad "))
+            self.assertEqual(self.run_step(home).returncode, 0)
+            self.assertEqual(self.pull_setting(store), "false")
+            self.assertEqual(self.run_step(home).stdout, "")
+            self.assertTrue(self.run_step(home, "check_hook_gopass").stdout.startswith("ok "))
+
+    def test_a_chosen_setting_is_kept_and_a_profile_without_a_store_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = Path(home) / ".password-store"
+            self.assertEqual(self.run_step(home).returncode, 0)
+            self.assertFalse(store.exists())
+            self.assertTrue(self.run_step(home, "check_hook_gopass").stdout.startswith("note "))
+            subprocess.run(["git", "init", "-q", str(store)], check=True)
+            subprocess.run(["git", "-C", str(store), "config", "pull.rebase", "true"], check=True)
+            self.assertEqual(self.run_step(home).stdout, "")
+            self.assertEqual(self.pull_setting(store), "true")
+
+
 if __name__ == "__main__":
     unittest.main()
