@@ -7,9 +7,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=ddcutil-lib.sh
 source "$SCRIPT_DIR/ddcutil-lib.sh"
 
-LOG_FILE="/tmp/smart-volume.log"
-LOCK_FILE="/tmp/smart-volume.lock"
-LAPTOP_CACHE_DIR="/tmp/smart-volume-cache"
+LOG_FILE="${XDG_RUNTIME_DIR:-/tmp}/smart-volume.log"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/smart-volume.lock"
+LAPTOP_CACHE_DIR="${XDG_RUNTIME_DIR:-/tmp}/smart-volume-cache"
 LAPTOP_CACHE_VALIDITY=2
 
 acquire_lock() {

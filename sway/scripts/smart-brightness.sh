@@ -7,9 +7,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=ddcutil-lib.sh
 source "$SCRIPT_DIR/ddcutil-lib.sh"
 
-LOG_FILE="/tmp/smart-brightness.log"
-LOCK_FILE="/tmp/smart-brightness.lock"
-LAPTOP_CACHE_DIR="/tmp/smart-brightness-cache"
+LOG_FILE="${XDG_RUNTIME_DIR:-/tmp}/smart-brightness.log"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/smart-brightness.lock"
+LAPTOP_CACHE_DIR="${XDG_RUNTIME_DIR:-/tmp}/smart-brightness-cache"
 LAPTOP_CACHE_VALIDITY=5
 LAPTOP_OUTPUT="eDP-1"
 

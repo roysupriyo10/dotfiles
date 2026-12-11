@@ -2,8 +2,8 @@
 # Shared DDC/CI layer for sway scripts. Serializes all ddcutil I2C access.
 # Source from sway/scripts/*.sh — do not execute directly.
 
-DDC_CACHE_DIR="${DDC_CACHE_DIR:-/tmp/ddcutil-cache}"
-DDC_LOCK_FILE="${DDC_LOCK_FILE:-/tmp/ddcutil.lock}"
+DDC_CACHE_DIR="${DDC_CACHE_DIR:-${XDG_RUNTIME_DIR:-/tmp}/ddcutil-cache}"
+DDC_LOCK_FILE="${DDC_LOCK_FILE:-${XDG_RUNTIME_DIR:-/tmp}/ddcutil.lock}"
 DDC_BUS_CACHE_VALIDITY="${DDC_BUS_CACHE_VALIDITY:-300}"
 DDC_AUDIO_CACHE_VALIDITY="${DDC_AUDIO_CACHE_VALIDITY:-3600}"
 DDC_CMD_TIMEOUT="${DDC_CMD_TIMEOUT:-3}"
