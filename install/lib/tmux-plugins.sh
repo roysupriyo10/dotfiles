@@ -10,9 +10,9 @@
 # ~/.config/tmux/plugins/, which is this repo's tmux/plugins/ through the
 # manifest LINK, and is gitignored there.
 #
-# Idempotent: clone only when missing, and install_plugins skips any plugin
-# already present, so re-running install.sh is cheap and only picks up @plugin
-# lines added since the last run.
+# Idempotent: clone only when missing; install_plugins skips any plugin
+# already present (picking up @plugin lines added since the last run), then
+# update_plugins pulls new commits for the ones already there.
 
 TPM_REPO="https://github.com/tmux-plugins/tpm"
 
@@ -68,6 +68,16 @@ run_hook_tmux_plugins() {
   log "installing tmux plugins..."
   if ! "$tpm_dir/bin/install_plugins" >/dev/null 2>&1; then
     log "warning: tpm reported errors installing plugins" >&2
+  fi
+
+  # install_plugins skips any plugin already cloned, so a plugin that gained
+  # commits upstream (e.g. the rose-pine fork's palette overrides that
+  # themes/*.conf rely on) would stay stale forever. Pull them all.
+  if [ -x "$tpm_dir/bin/update_plugins" ]; then
+    log "updating tmux plugins..."
+    if ! "$tpm_dir/bin/update_plugins" all >/dev/null 2>&1; then
+      log "warning: tpm reported errors updating plugins" >&2
+    fi
   fi
 
   # Freshly downloaded plugins are only live once the config is read again.
