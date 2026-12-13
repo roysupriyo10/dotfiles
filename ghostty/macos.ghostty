@@ -1,0 +1,12 @@
+# macOS-specific Ghostty settings (included via os.ghostty)
+
+font-family = "IosevkaTerm Nerd Font Mono"
+font-size = 21
+# kitty: modify_font cell_width 95%
+adjust-cell-width = -5%
+
+macos-option-as-alt = true
+
+# cmd+n is already new_window; make cmd+t match (as in alacritty).
+# window-decoration = none turns off native tabs on macOS anyway.
+keybind = super+t=new_window

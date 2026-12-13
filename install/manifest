@@ -13,6 +13,7 @@ LINK .bashrc ${HOME}/.bashrc
 
 MIRROR kitty ${HOME}/.config/kitty
 MIRROR alacritty ${HOME}/.config/alacritty
+MIRROR ghostty ${HOME}/.config/ghostty
 LINK lsd ${HOME}/.config/lsd
 LINK bat ${HOME}/.config/bat
 LINK fzf ${HOME}/.config/fzf

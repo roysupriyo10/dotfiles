@@ -122,6 +122,7 @@ apply_manifest_sync
 verify_kitty_ssh_conf
 link_kitty_os_conf
 link_alacritty_os_toml
+link_ghostty_os_conf
 seed_appearance_themes
 
 if [ "$MIGRATE_TM" = 1 ]; then
