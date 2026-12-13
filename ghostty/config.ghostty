@@ -1,0 +1,37 @@
+# Mirrors kitty/kitty.conf, alacritty/alacritty.toml and foot/foot.ini.
+#
+# os.ghostty is a per-platform symlink (-> macos.ghostty / linux.ghostty),
+# created by install, like kitty's os.conf and alacritty's os.toml.
+config-file = ?os.ghostty
+
+# Ghostty follows the system light/dark setting by itself: the macOS
+# appearance, and on Linux the org.gnome.desktop.interface color-scheme that
+# `dark` / `light` set. So unlike the other terminals there is no theme
+# symlink and no appearance-sync follower; both palettes live in themes/.
+theme = light:gruvbox-light,dark:gruvbox-dark
+
+window-decoration = none
+window-padding-x = 0
+window-padding-y = 0
+
+cursor-style = block
+cursor-style-blink = false
+
+# no-cursor keeps the block at the prompt (kitty: shell_integration no-cursor).
+# ssh-env / ssh-terminfo stay off: they replace `ssh` with a shell function
+# that would shadow rpaste's ssh() and drop the clipboard tunnel. For a host
+# without the xterm-ghostty terminfo, `assh` pushes it.
+shell-integration-features = no-cursor
+
+# kitty / alacritty / foot keep 100000 lines; the line cap bounds memory, so
+# drop Ghostty's default 50 MB byte cap, which would cut in first.
+scrollback-limit-lines = 100000
+scrollback-limit-bytes = unlimited
+
+# OSC 52 both ways, so nvim's paste over SSH works as in the other terminals.
+clipboard-read = allow
+clipboard-write = allow
+
+# Windows, not tabs (foot / alacritty): they tile under sway and AeroSpace.
+keybind = ctrl+shift+t=new_window
+keybind = ctrl+shift+n=new_window

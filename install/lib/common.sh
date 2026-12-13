@@ -142,6 +142,23 @@ link_alacritty_os_toml() {
   ln -sf "$target" "$conf_dir/os.toml"
 }
 
+# config.ghostty includes os.ghostty; link it to the right platform file.
+# Relative target so it resolves inside ~/.config/ghostty (where macos.ghostty /
+# linux.ghostty are themselves lndir symlinks back to the repo).
+link_ghostty_os_conf() {
+  conf_dir="$HOME/.config/ghostty"
+  [ -d "$conf_dir" ] || return 0
+
+  case "$OS" in
+    Darwin) target="macos.ghostty" ;;
+    Linux) target="linux.ghostty" ;;
+    *) return 0 ;;
+  esac
+
+  [ -f "$conf_dir/$target" ] || return 0
+  ln -sf "$target" "$conf_dir/os.ghostty"
+}
+
 # alacritty.toml / kitty.conf / tmux.conf also import theme.{toml,conf}, and
 # bat's / fzf's whole config is the per-mode file; appearance-sync owns those symlinks
 # at runtime, but seed them here so a fresh install never has a dangling import
