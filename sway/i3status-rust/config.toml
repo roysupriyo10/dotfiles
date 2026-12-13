@@ -38,6 +38,14 @@ interval = 10
 
 [[block]]
 block = "custom"
+command = "[ -e /sys/class/net/cyberghost ] && echo On"
+shell = "bash"
+interval = 5
+hide_when_empty = true
+format = " VPN: $text "
+
+[[block]]
+block = "custom"
 command = "~/.config/sway/scripts/status-light.sh"
 shell = "bash"
 interval = 15

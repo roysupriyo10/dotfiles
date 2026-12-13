@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Connect to CyberGhost's torrent servers in Malaysia over WireGuard.
+#
+#   vpn          connect (replaces any VPN connection already up)
+#   vpn off      disconnect
+#   vpn status   whether the tunnel is up, and the country traffic exits from
+#
+# Needs CyberGhost's CLI (AUR cyberghostvpn), logged in once with
+# `sudo cyberghostvpn --setup`. WireGuard because the CLI's OpenVPN mode breaks
+# under Arch's sudo secure_path; Malaysia because CyberGhost's Singapore torrent
+# servers have malformed names. The tunnel is the `cyberghost` interface: bind
+# torrent clients to it so they stop, instead of leaking, when it drops.
+
+set -uo pipefail
+
+IFACE=cyberghost
+
+command -v cyberghostvpn >/dev/null || { echo "vpn: cyberghostvpn is not installed" >&2; exit 1; }
+
+case "${1:-on}" in
+    on)
+        sudo cyberghostvpn --stop >/dev/null
+        sudo cyberghostvpn --server-type torrent --country-code MY --wireguard --connect
+        ;;
+    off)
+        sudo cyberghostvpn --stop
+        ;;
+    status)
+        if [ -e "/sys/class/net/$IFACE" ]; then
+            echo "up ($IFACE), exits in $(curl -s -m 5 https://ipinfo.io/country)"
+        else
+            echo "down"
+        fi
+        ;;
+    *)
+        echo "Usage: vpn [on|off|status]" >&2
+        exit 2
+        ;;
+esac
