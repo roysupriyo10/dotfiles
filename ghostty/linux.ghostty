@@ -10,6 +10,5 @@ font-size = 19.5
 adjust-cell-width = -5%
 adjust-cell-height = -8%
 
-# kitty: touch_scroll_multiplier 4.0 — compensates sway's touchpad
-# scroll_factor 0.25. Mouse wheels keep the default.
-mouse-scroll-multiplier = precision:4
+# Use native touchpad scroll speed. Mouse wheels keep the default.
+mouse-scroll-multiplier = precision:1
