@@ -370,6 +370,40 @@ class SubmoduleTrackingTests(unittest.TestCase):
 
 
 class SymlinkTests(unittest.TestCase):
+    def test_mirror_splits_old_directory_link_and_preserves_local_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            src = repo / "systemd/user"
+            src.mkdir(parents=True)
+            dst = root / "user"
+            dst.symlink_to(src)
+            unit = src / "sway-lid.service"
+            unit.write_text("managed")
+            (repo / ".gitignore").write_text("*.timer\n")
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+
+            (dst / "local unit.service").write_text("local")
+            (dst / "local.timer").write_text("ignored")
+            (dst / "default.target.wants").mkdir()
+            enabled = dst / "default.target.wants/local.service"
+            enabled.symlink_to("../local unit.service")
+            (dst / "external.service").symlink_to(root / "external.service")
+
+            script = 'source "$1/install/lib/common.sh"; ensure_mirror "$2" "$3"'
+            for _ in range(2):
+                subprocess.run(["bash", "-ec", script, "test", str(REPO), str(src), str(dst)], check=True)
+                self.assertFalse(dst.is_symlink())
+                self.assertEqual(os.readlink(dst / unit.name), str(unit))
+                self.assertFalse(unit.is_symlink())
+                self.assertEqual(unit.read_text(), "managed")
+                self.assertEqual(set(src.iterdir()), {unit})
+                self.assertEqual(os.readlink(enabled), "../local unit.service")
+                self.assertEqual(enabled.read_text(), "local")
+                self.assertEqual((dst / "local.timer").read_text(), "ignored")
+                self.assertEqual(os.readlink(dst / "external.service"), str(root / "external.service"))
+
     def test_links_never_land_inside_directories(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)

@@ -30,7 +30,7 @@ LINUX LINK environment.d ${HOME}/.config/environment.d
 LINUX LINK wireplumber ${HOME}/.config/wireplumber
 LINUX LINK foot ${HOME}/.config/foot
 LINUX LINK imv ${HOME}/.config/imv
-LINUX LINK systemd/user ${HOME}/.config/systemd/user
+LINUX MIRROR systemd/user ${HOME}/.config/systemd/user
 
 DARWIN LINK aerospace ${HOME}/.config/aerospace
 DARWIN HOOK darwin-keymap

@@ -60,6 +60,46 @@ ensure_symlink() {
   _ensure_symlink_abs "$link_src" "$link_dst"
 }
 
+# A former LINK points straight back into the checkout. Split it before
+# lndir or ln can replace the source files with links to themselves.
+_split_mirror_link() (
+  local src=$1 dst=$2 work rel
+  work=$(mktemp -d "${dst}.migrate.XXXXXXXX") || return 1
+  # Include ignored files and move wholly local directories as units.
+  # Nothing changes at the destination until Git has supplied the full list.
+  if ! git -C "$src" ls-files -z --others --directory -- . > "$work/local"; then
+    rm -f "$work/local"
+    rmdir "$work"
+    return 1
+  fi
+
+  mkdir "$work/tree" || return 1
+  # Restore staged files if a move or the final directory swap fails.
+  rollback_mirror() {
+    if [ -L "$work/original" ]; then
+      mv "$work/original" "$dst" || return 1
+    fi
+    while IFS= read -r -d '' rel; do
+      rel=${rel%/}
+      if [ -e "$work/tree/$rel" ] || [ -L "$work/tree/$rel" ]; then
+        mv -n "$work/tree/$rel" "$src/$rel" || return 1
+      fi
+    done < "$work/local"
+    log "mirror migration failed for $dst; inspect $work" >&2
+  }
+  trap rollback_mirror EXIT
+  while IFS= read -r -d '' rel; do
+    rel=${rel%/}
+    mkdir -p "$(dirname "$work/tree/$rel")" || return 1
+    mv "$src/$rel" "$work/tree/$rel" || return 1
+  done < "$work/local"
+
+  mv "$dst" "$work/original" || return 1
+  mv "$work/tree" "$dst" || return 1
+  trap - EXIT
+  rm "$work/original" "$work/local" && rmdir "$work"
+)
+
 ensure_mirror() {
   mirror_src=$(abspath "$1") || return 1
   mirror_dst=$(resolve_dest "$2") || return 1
@@ -67,6 +107,14 @@ ensure_mirror() {
   if [ ! -d "$mirror_src" ]; then
     log "warning: mirror source missing, skipping: $mirror_src" >&2
     return 0
+  fi
+
+  if [ "$mirror_dst" -ef "$mirror_src" ]; then
+    if [ ! -L "$mirror_dst" ]; then
+      log "refusing to mirror $mirror_src onto itself" >&2
+      return 1
+    fi
+    _split_mirror_link "$mirror_src" "$mirror_dst" || return 1
   fi
 
   mkdir -p "$mirror_dst"
