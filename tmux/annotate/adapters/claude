@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Print the whole conversation of the Claude Code session in a tmux pane.
+
+    claude <tmux-socket> <pane-id> <pid>
+
+<pid> is the Claude process in the pane. Claude Code keeps a record of the
+session each of its processes is in (sessions/<pid>.json in its config folder)
+and writes the conversation to a file as it goes, so this works in fullscreen
+and mid-turn, after /clear and /cd, and sends nothing to the pane. Exits
+non-zero with the reason on stderr when there is no conversation to show.
+"""
+
+import glob
+import json
+import os
+import re
+import sys
+
+# Text that Claude Code puts in a user message itself.
+INJECTED = ("<local-command-", "<bash-std", "<task-notification>", "<system-reminder>", "[Request interrupted")
+SHELL = re.compile(r"<bash-input>(.*?)</bash-input>", re.S)
+COMMAND_NAME = re.compile(r"<command-name>(.*?)</command-name>", re.S)
+COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+
+
+def transcript(pid):
+    # One config folder per account: ~/.claude, ~/.claude-2, ...
+    homes = glob.glob(os.path.expanduser("~/.claude*"))
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        homes.append(os.environ["CLAUDE_CONFIG_DIR"])
+    for home in homes:
+        try:
+            with open(os.path.join(home, "sessions", pid + ".json")) as f:
+                session = json.load(f)["sessionId"]
+        except (OSError, ValueError, KeyError):
+            continue
+        # /cd moves the file to another project's folder
+        files = glob.glob(os.path.join(home, "projects", "*", session + ".jsonl"))
+        if not files:
+            sys.exit("this session has no messages yet")
+        return max(files, key=os.path.getmtime)
+    sys.exit("Claude Code has no record of this session")
+
+
+def load(path):
+    records = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue  # the last line can be half-written mid-turn
+            if not record.get("isSidechain"):
+                records.append(record)
+    return records
+
+
+def prompt(record):
+    """What the person typed, or None when the record is something else."""
+    if record.get("type") == "attachment":  # sent while Claude was working
+        attachment = record.get("attachment") or {}
+        if attachment.get("type") != "queued_command" or "humanTurn" not in attachment:
+            return None
+        content = attachment.get("prompt")
+    elif record.get("type") == "user" and not record.get("isMeta") and not record.get("isCompactSummary"):
+        content = (record.get("message") or {}).get("content")
+    else:
+        return None
+
+    if isinstance(content, list):
+        if any(block.get("type") == "tool_result" for block in content):
+            return None
+        content = "\n".join("[image]" if b.get("type") == "image" else b.get("text", "") for b in content)
+    text = (content or "").strip()
+    if not text or text.startswith(INJECTED):
+        return None
+    shell = SHELL.match(text)
+    if shell:
+        return "! " + shell.group(1).strip()
+    name = COMMAND_NAME.search(text)
+    if text.startswith("<command-") and name:
+        args = COMMAND_ARGS.search(text)
+        return (name.group(1) + " " + (args.group(1) if args else "")).strip()
+    return text
+
+
+def answers(record):
+    """What the person answered to questions Claude asked in a dialog."""
+    result = record.get("toolUseResult")
+    given = result.get("answers") if isinstance(result, dict) else None
+    if not isinstance(given, dict):
+        return None
+    return "\n\n".join("%s\n→ %s" % pair for pair in given.items())
+
+
+def without_rewound(records):
+    """Leave out what a rewind abandoned: a prompt off the line that leads to
+    the last record, although the record before it is on that line, and all that
+    followed from it."""
+    parents = {r["uuid"]: r.get("parentUuid") or r.get("logicalParentUuid") for r in records if r.get("uuid")}
+    current, uuid = set(), next(reversed(parents), None)
+    while uuid and uuid not in current:
+        current.add(uuid)
+        uuid = parents.get(uuid)
+
+    abandoned = set()
+    for record in records:
+        uuid, parent = record.get("uuid"), parents.get(record.get("uuid"))
+        if parent in abandoned or (uuid and uuid not in current and parent in current and prompt(record)):
+            abandoned.add(uuid)
+        else:
+            yield record
+
+
+def tool_summary(names):
+    unique = ", ".join(dict.fromkeys(name.rsplit("__", 1)[-1] for name in names))
+    return "⏺ %d tool call%s: %s" % (len(names), "" if len(names) == 1 else "s", unique)
+
+
+def render(records):
+    out, speaker, tools = [], None, []
+
+    def add(who, text):
+        nonlocal speaker
+        if who != speaker:
+            out.append("## " + who)
+            speaker = who
+        out.append(text)
+
+    def add_tools():
+        if tools:
+            add("Claude", tool_summary(tools))
+            tools.clear()
+
+    for record in records:
+        text = prompt(record) or answers(record)
+        if text:
+            add_tools()
+            add("You", text)
+        elif record.get("type") == "assistant":
+            for block in (record.get("message") or {}).get("content") or []:
+                if block.get("type") == "tool_use":
+                    tools.append(block.get("name", "tool"))
+                elif block.get("type") == "text" and block.get("text", "").strip():
+                    add_tools()
+                    add("Claude", block["text"].strip())
+    add_tools()
+    return "\n\n".join(out)
+
+
+def main():
+    conversation = render(without_rewound(load(transcript(sys.argv[3]))))
+    if not conversation:
+        sys.exit("this session has no messages yet")
+    print(conversation)
+
+
+if __name__ == "__main__":
+    main()

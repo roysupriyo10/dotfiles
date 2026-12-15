@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Print a pane's whole scrollback and its screen, wrapped lines joined and the
+# blank lines at either end dropped.
+#
+#   default <tmux-socket> <pane-id>
+#
+# A full-screen program (Claude Code, Codex, vim, less) draws on the alternate
+# screen. The scrollback then belongs to what ran before it, so only the screen
+# is shown. Such programs can have an adapter of their own, named after them.
+set -euo pipefail
+
+start=-
+[ "$(tmux -S "$1" display -p -t "$2" '#{alternate_on}')" != 1 ] || start=0
+tmux -S "$1" capture-pane -p -J -t "$2" -S "$start" |
+  awk 'NF { if (seen) for (; blank > 0; blank--) print ""; blank = 0; seen = 1; print; next } { blank++ }'

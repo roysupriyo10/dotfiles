@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Open a tmux pane's text in nvim, in a popup over the pane, to comment on and
+# write a message below. :wq copies the commented passages and the message to
+# the clipboard; :q! copies nothing. Bound in ../annotate.conf.
+#
+#   pane-annotate <tmux-socket> <pane-id> <client>
+#
+# The text comes from adapters/<name> when a process of that name runs in the
+# pane's foreground (claude), else adapters/default (scrollback and screen). An
+# adapter that fails falls back to default, with its reason on the first line.
+set -euo pipefail
+
+root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+socket=$1 pane=$2 client=$3
+t() { tmux -S "$socket" "$@"; }
+# Always exit 0: tmux covers the pane with the output of a command that fails.
+trap 't display-message -c "$client" "pane-annotate failed (line $LINENO)" || :; exit 0' ERR
+
+# "<pid> <name>" of the first process in the pane's foreground process group
+# that has an adapter. Not #{pane_current_command}: that names the group's
+# leader, which is a wrapper when Claude is started through one (keep-awake,
+# rpaste run). Claude's own tool commands run in process groups of their own, so
+# they never hide it.
+adapted_process() {
+  local fg pid pgid name
+  fg=$(ps -o tpgid= -p "$(t display -p -t "$pane" '#{pane_pid}')" | tr -d ' ') || return 0
+  # break closes the pipe early; ps dying of SIGPIPE then is not a failure
+  ps -eo pid=,pgid=,comm= | while read -r pid pgid name; do
+    name=${name##*/}
+    if [ "$pgid" = "$fg" ] && [ "$name" != default ] && [ -x "$root/adapters/$name" ]; then
+      printf '%s %s\n' "$pid" "$name"
+      break
+    fi
+  done || :
+}
+
+found=$(adapted_process)
+pid=${found%% *} adapter=${found#* }
+program=${adapter:-$(t display -p -t "$pane" '#{pane_current_command}')}
+cwd=$(t display -p -t "$pane" '#{pane_current_path}')
+
+# The files hold conversations: readable by their owner only, kept for a week.
+umask 077
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/pane-annotate"
+mkdir -p "$dir"
+find "$dir" -maxdepth 1 \( -name '*.md' -o -name '*.md.*' \) -mtime +7 -delete
+file="$dir/$(date +%Y%m%d-%H%M%S)-$(printf %s "$program" | tr -c 'A-Za-z0-9._-' _)-${pane#%}.md"
+
+# What the person is looking at, so nvim opens at the same place: the screen,
+# or the stretch of scrollback that copy mode is scrolled to.
+view() {
+  local scroll height
+  scroll=$(t display -p -t "$pane" '#{?pane_in_mode,#{scroll_position},}')
+  height=$(t display -p -t "$pane" '#{pane_height}')
+  if [ -n "$scroll" ] && [ "$scroll" -gt 0 ]; then
+    t capture-pane -p -J -t "$pane" -S "-$scroll" -E "$((height - 1 - scroll))"
+  else
+    t capture-pane -p -J -t "$pane"
+  fi
+}
+view >"$file.view" || :
+
+screen() { "$root/adapters/default" "$socket" "$pane"; }
+if [ -z "$adapter" ]; then
+  screen >"$file"
+elif ! "$root/adapters/$adapter" "$socket" "$pane" "$pid" >"$file" 2>"$file.err"; then
+  {
+    printf '> %s adapter: %s; showing the screen instead\n\n' "$adapter" "$(tail -n 1 "$file.err")"
+    screen
+  } >"$file"
+fi
+rm -f "$file.err"
+
+# nomodeline: the text is a program's output and must not set nvim options.
+status=0
+t display-popup -c "$client" -t "$pane" -E -w 100% -h 100% -d "$cwd" \
+  -e "ANNOTATE_CLIENT=$client" -e "ANNOTATE_VIEW=$file.view" -T " annotate · $program " \
+  "nvim --cmd 'set nomodeline' -S $(printf %q "$root/annotate.lua") $(printf %q "$file")" || status=$?
+[ "$status" = 0 ] || t display-message -c "$client" "pane-annotate: nvim ended with status $status"
