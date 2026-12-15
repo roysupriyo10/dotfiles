@@ -121,7 +121,19 @@ stats="session in $in_fmt · out $out_fmt · ctx ${pct}% of $size_fmt"
 # don't report it fall back to "default" (jq default above), so the tag shape
 # stays constant across harnesses.
 [[ -z "$effort" || "$effort" == "null" ]] && effort="default"
-model_tag="$model · $effort"
+
+# Which login (claude and claude-1 differ by CLAUDE_CONFIG_DIR); the email is cached so a refresh stays fork-free.
+acct=""
+if [[ "$mode" == "claude" ]]; then
+  cfg="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+  key="${CLAUDE_CONFIG_DIR:-default}"
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/agent-statusline/email-${key//\//_}"
+  if [[ -f "$cfg" && ( ! -f "$cache" || "$cfg" -nt "$cache" ) ]]; then
+    mkdir -p "${cache%/*}" && jq -r '.oauthAccount.emailAddress // empty' "$cfg" > "$cache" 2>/dev/null
+  fi
+  [[ -f "$cache" ]] && read -r acct < "$cache"
+fi
+model_tag="$model · $effort${acct:+ · $acct}"
 
 max_stats=$(( width - (${#vim_plain} + 2 + ${#model_tag} + ${#run_plain} + 1) ))
 (( max_stats < 1 )) && max_stats=1
