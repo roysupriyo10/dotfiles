@@ -1,0 +1,10 @@
+### Optional Right Alt gestures for Hex (see 45-hex-dictation.conf)
+unbindcode 108
+
+# Make Right Alt a non-modifier so Sway can capture both edges. Left Alt is
+# unchanged. Bind the XKB keycode so no other Compose key can trigger Hex.
+input type:keyboard xkb_options compose:ralt
+
+# Hold and release to dictate. Double-tap to latch; tap once to finish.
+bindcode --no-repeat 108 exec python3 $scripts_dir/hex-ptt.py press
+bindcode --release   108 exec python3 $scripts_dir/hex-ptt.py release
