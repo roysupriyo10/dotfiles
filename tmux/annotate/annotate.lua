@@ -273,6 +273,9 @@ vim.keymap.set("x", "<leader>mc", comment_selection, {
 	silent = true,
 	desc = "User comment on selection, quoted whole",
 })
+-- The popup owns its recovery file. Autosaves must not trigger a file
+-- change prompt that swallows the next keystrokes.
+vim.bo[buf].buftype = "acwrite"
 vim.api.nvim_create_autocmd("BufWriteCmd", {
 	buffer = buf,
 	desc = "Copy the comments and the message",
