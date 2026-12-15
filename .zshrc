@@ -57,7 +57,6 @@ case ":$PATH:" in
   *":$BUN_INSTALL/bin:"*) ;;
   *) export PATH="$BUN_INSTALL/bin:$PATH" ;;
 esac
-[ -s "$BUN_INSTALL/_bun_zsh" ] && source "$BUN_INSTALL/_bun_zsh"
 # nub
 
 # deno
@@ -170,6 +169,9 @@ fi
 if command -v tm >/dev/null 2>&1; then
   source <(COMPLETE=zsh tm)
 fi
+
+# bun completions: compdef, so after the last compinit above wipes earlier ones
+[ -s "$BUN_INSTALL/_bun" ] && source "$BUN_INSTALL/_bun"
 # noitelpmoc lanif
 
 # syntax-highlighting must load last (after fzf, compinit, tm, etc.)
