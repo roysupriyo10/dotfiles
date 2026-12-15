@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Print the whole conversation of the Codex session in a tmux pane.
+
+    codex <tmux-socket> <pane-id> <pid>
+
+<pid> is the Codex process in the pane. Codex keeps its session file open while
+it runs and writes each item of the conversation to it once the item is
+complete, so this works mid-turn and sends nothing to the pane. The process
+also holds the files of the subagents it runs; the one shown is the session the
+person started. Exits non-zero with the reason on stderr when there is nothing
+to show.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+import conversation  # noqa: E402
+
+# What a tool item is called in the summary line.
+TOOLS = {
+    "CommandExecution": "shell",
+    "FileChange": "edit",
+    "ImageView": "view image",
+    "SubAgentActivity": "subagent",
+    "CollabAgentToolCall": "subagent",
+}
+EXTENSIONS = {"web.search": "web search", "clock.sleep": "wait"}
+# Items that are not part of the conversation as read.
+UNSHOWN = {"Reasoning", "ContextCompaction"}
+
+
+def open_files(pid):
+    fds = "/proc/%s/fd" % pid
+    if os.path.isdir(fds):
+        paths = []
+        for fd in os.listdir(fds):
+            try:
+                paths.append(os.readlink(os.path.join(fds, fd)))
+            except OSError:
+                continue  # closed meanwhile
+        return paths
+    # macOS has no /proc
+    listed = subprocess.run(["lsof", "-a", "-p", pid, "-Fn"], capture_output=True, text=True)
+    return [line[1:] for line in listed.stdout.splitlines() if line.startswith("n")]
+
+
+def started_by_person(path):
+    """False for a subagent's session: its source names the thread that spawned it."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        try:
+            record = json.loads(f.readline())
+        except ValueError:
+            return True
+    source = (record.get("payload") or {}).get("source") if record.get("type") == "session_meta" else None
+    return not isinstance(source, dict)
+
+
+def session_file(pid):
+    rollouts = {
+        path
+        for path in open_files(pid)
+        if os.path.basename(path).startswith("rollout-") and path.endswith(".jsonl") and os.path.isfile(path)
+    }
+    sessions = [path for path in rollouts if started_by_person(path)]
+    if not sessions:
+        sys.exit("Codex has no session file open")
+    # after /new the earlier file can still be open
+    return max(sessions, key=os.path.getmtime)
+
+
+def items(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue  # the last line can be half-written mid-turn
+            payload = record.get("payload") or {}
+            if record.get("type") == "event_msg" and payload.get("type") == "item_completed":
+                yield payload.get("item") or {}
+
+
+def text_of(content):
+    parts = []
+    for block in content or []:
+        kind = block.get("type", "")
+        if kind == "skill":
+            parts.append("[skill: %s]" % block.get("name", "?"))
+        elif "image" in kind.lower():
+            parts.append("[image]")
+        elif isinstance(block.get("text"), str):
+            parts.append(block["text"])
+    return "\n".join(parts).strip()
+
+
+def events(path):
+    for item in items(path):
+        kind = item.get("type")
+        if kind in ("UserMessage", "AgentMessage"):
+            text = text_of(item.get("content"))
+            if text:
+                yield ("you" if kind == "UserMessage" else "agent"), text
+        elif kind == "McpToolCall":
+            yield "tool", item.get("tool") or "mcp"
+        elif kind == "Extension":
+            yield "tool", EXTENSIONS.get(item.get("kind"), item.get("kind") or "extension")
+        elif kind not in UNSHOWN:
+            yield "tool", TOOLS.get(kind, kind or "tool")
+
+
+def main():
+    text = conversation.render(events(session_file(sys.argv[3])), "Codex")
+    if not text:
+        sys.exit("this session has no messages yet")
+    print(text)
+
+
+if __name__ == "__main__":
+    main()

@@ -16,6 +16,10 @@ import os
 import re
 import sys
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+import conversation  # noqa: E402
+
 # Text that Claude Code puts in a user message itself.
 INJECTED = ("<local-command-", "<bash-std", "<task-notification>", "<system-reminder>", "[Request interrupted")
 SHELL = re.compile(r"<bash-input>(.*?)</bash-input>", re.S)
@@ -112,47 +116,24 @@ def without_rewound(records):
             yield record
 
 
-def tool_summary(names):
-    unique = ", ".join(dict.fromkeys(name.rsplit("__", 1)[-1] for name in names))
-    return "⏺ %d tool call%s: %s" % (len(names), "" if len(names) == 1 else "s", unique)
-
-
-def render(records):
-    out, speaker, tools = [], None, []
-
-    def add(who, text):
-        nonlocal speaker
-        if who != speaker:
-            out.append("## " + who)
-            speaker = who
-        out.append(text)
-
-    def add_tools():
-        if tools:
-            add("Claude", tool_summary(tools))
-            tools.clear()
-
+def events(records):
     for record in records:
         text = prompt(record) or answers(record)
         if text:
-            add_tools()
-            add("You", text)
+            yield "you", text
         elif record.get("type") == "assistant":
             for block in (record.get("message") or {}).get("content") or []:
                 if block.get("type") == "tool_use":
-                    tools.append(block.get("name", "tool"))
+                    yield "tool", block.get("name", "tool").rsplit("__", 1)[-1]  # mcp__server__tool
                 elif block.get("type") == "text" and block.get("text", "").strip():
-                    add_tools()
-                    add("Claude", block["text"].strip())
-    add_tools()
-    return "\n\n".join(out)
+                    yield "agent", block["text"].strip()
 
 
 def main():
-    conversation = render(without_rewound(load(transcript(sys.argv[3]))))
-    if not conversation:
+    text = conversation.render(events(without_rewound(load(transcript(sys.argv[3])))), "Claude")
+    if not text:
         sys.exit("this session has no messages yet")
-    print(conversation)
+    print(text)
 
 
 if __name__ == "__main__":

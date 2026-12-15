@@ -157,6 +157,80 @@ class ClaudeAdapterTests(Scratch):
         self.assertEqual((empty.returncode, empty.stderr.strip()), (1, "this session has no messages yet"))
 
 
+def item(item_type, **fields):
+    return {"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": item_type, **fields}}}
+
+
+def said(item_type, *texts, **fields):
+    block = "text" if item_type == "UserMessage" else "Text"
+    return item(item_type, content=[{"type": block, "text": t} for t in texts], **fields)
+
+
+class CodexAdapterTests(Scratch):
+    def rollout(self, name, records, source="cli"):
+        path = self.root / f"rollout-{name}.jsonl"
+        meta = {"type": "session_meta", "payload": {"id": name, "source": source}}
+        lines = [json.dumps(r) for r in [meta, *records]]
+        path.write_text("\n".join(lines) + '\n{"type": "event_m')  # half-written, mid-turn
+        return path
+
+    def conversation(self, *open_files):
+        # a process holding the files open, as Codex does
+        holder = subprocess.Popen(
+            ["bash", "-c", 'n=3; for f; do eval "exec $n<\\"\\$f\\""; n=$((n + 1)); done; exec sleep 30', "x", *map(str, open_files)]
+        )
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        time.sleep(0.3)
+        return run(ANNOTATE / "adapters/codex", "socket", "%1", str(holder.pid))
+
+    def test_the_conversation_with_tool_calls_summed_up(self):
+        main = self.rollout(
+            "main",
+            [
+                {"type": "response_item", "payload": {"type": "message", "role": "user", "content": []}},  # AGENTS.md
+                said("UserMessage", "fix the build"),
+                item("Reasoning", summary_text=["thinking"]),
+                said("AgentMessage", "looking", phase="commentary"),
+                item("CommandExecution", command=["/bin/zsh", "-lc", "make"]),
+                item("FileChange", changes={"a.py": {}}),
+                item("McpToolCall", server="browser", tool="click"),
+                item("Extension", kind="web.search"),
+                item("Extension", kind="clock.sleep"),
+                item("ContextCompaction"),
+                said("AgentMessage", "fixed", phase="final_answer"),
+                said("UserMessage", "thanks"),
+                {"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "UserMessage", "content": [{"type": "skill", "name": "review", "path": "/x"}]}}},
+            ],
+        )
+        result = self.conversation(main)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.split("\n\n"),
+            [
+                "## You", "fix the build",
+                "## Codex", "looking", "⏺ 5 tool calls: shell, edit, click, web search, wait", "fixed",
+                "## You", "thanks", "[skill: review]\n",
+            ],
+        )  # fmt: skip
+
+    def test_shows_the_session_the_person_started_not_its_subagents(self):
+        earlier = self.rollout("earlier", [said("UserMessage", "before /new")])
+        main = self.rollout("main", [said("UserMessage", "the main thread")])
+        os.utime(earlier, (1, 1))
+        spawned = {"subagent": {"thread_spawn": {"parent_thread_id": "main"}}}
+        sub = self.rollout("sub", [said("UserMessage", "subagent brief")], source=spawned)
+        os.utime(main, (100, 100))
+        os.utime(sub, (200, 200))  # a subagent's file is often the newest
+        self.assertEqual(self.conversation(earlier, main, sub).stdout, "## You\n\nthe main thread\n")
+
+    def test_says_why_there_is_nothing_to_show(self):
+        none = self.conversation()
+        self.assertEqual((none.returncode, none.stderr.strip()), (1, "Codex has no session file open"))
+        empty = self.conversation(self.rollout("main", []))
+        self.assertEqual((empty.returncode, empty.stderr.strip()), (1, "this session has no messages yet"))
+
+
 class DefaultAdapterTests(Scratch):
     def capture(self, alternate):
         tools = self.root / "bin"
@@ -180,10 +254,11 @@ esac
 
 
 # Claude started through a wrapper, which leads the pane's foreground group. A
-# tool command of Claude's has a group of its own; another pane runs Claude too.
+# tool command of Claude's has a group of its own; another pane runs Claude too;
+# a process named like the adapters' lib folder is not an adapter.
 FAKE_PS = """case "$*" in
   "-o tpgid= -p 400") echo " 500" ;;
-  "-eo pid=,pgid=,comm=") printf '300 300 claude\\n400 400 zsh\\n500 500 bash\\n501 500 /opt/bin/claude\\n600 600 bash\\n' ;;
+  "-eo pid=,pgid=,comm=") printf '300 300 claude\\n400 400 zsh\\n500 500 bash\\n501 500 lib\\n502 500 /opt/bin/claude\\n600 600 bash\\n' ;;
 esac
 """
 FAKE_TMUX = """for last; do :; done
@@ -234,7 +309,7 @@ class PaneAnnotateTests(Scratch):
 
     def test_finds_the_claude_of_this_pane_behind_its_wrapper(self):
         opened = self.open_pane('echo "conversation for $2 pid $3"')
-        self.assertEqual(opened.read_text(), "conversation for %1 pid 501\n")
+        self.assertEqual(opened.read_text(), "conversation for %1 pid 502\n")
         self.assertTrue(opened.name.endswith("-claude-1.md"))
 
     def test_hands_over_what_is_on_screen_or_where_copy_mode_is_scrolled_to(self):

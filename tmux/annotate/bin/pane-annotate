@@ -27,7 +27,7 @@ adapted_process() {
   # break closes the pipe early; ps dying of SIGPIPE then is not a failure
   ps -eo pid=,pgid=,comm= | while read -r pid pgid name; do
     name=${name##*/}
-    if [ "$pgid" = "$fg" ] && [ "$name" != default ] && [ -x "$root/adapters/$name" ]; then
+    if [ "$pgid" = "$fg" ] && [ "$name" != default ] && [ -f "$root/adapters/$name" ] && [ -x "$root/adapters/$name" ]; then
       printf '%s %s\n' "$pid" "$name"
       break
     fi
