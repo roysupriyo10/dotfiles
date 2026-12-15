@@ -196,12 +196,25 @@ class FirecrawlTests(unittest.TestCase):
 
 
 class PrivateRepoTests(unittest.TestCase):
-    def run_hook(self, url, dotfiles):
+    def run_hook(self, url, dotfiles, client_url=None):
         script = 'INSTALL_DIR=$1/install; DOTFILES=$2; log() { echo "log: $*"; }; source "$1/install/lib/private.sh"; run_hook_private'
         return subprocess.run(
             ["bash", "-c", script, "test", str(REPO), dotfiles],
-            capture_output=True, text=True, env={**os.environ, "DOTFILES_PRIVATE_URL": url},
+            capture_output=True, text=True, env={**os.environ, "DOTFILES_PRIVATE_URL": url,
+                "HOME": str(dotfiles), "TRANSCRIPTION_INSTALL": "1",
+                "TRANSCRIPTION_REPO_URL": client_url or str(Path(dotfiles) / "missing-client.git")},
         )
+
+    def test_work_profile_reuses_paired_client_without_private_repo_access(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / ".local/share/transcription/package"
+            package.mkdir(parents=True)
+            script = package / "install.sh"
+            script.write_text("#!/bin/sh\necho installed-local-client\n")
+            script.chmod(0o755)
+            result = self.run_hook(tmp + "/missing.git", tmp)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("installed-local-client", result.stdout)
 
     def test_unreadable_repo_is_skipped(self):
         with tempfile.TemporaryDirectory() as dotfiles:
