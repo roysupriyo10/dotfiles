@@ -18,11 +18,13 @@ install_tm_schema() {
     ln -sf "$taplo_src" "$taplo_link"
   fi
 
-  # schema is generated from Rust types — refresh when sources change
+  # schema is generated from Rust types — refresh when sources change.
+  # --release reuses the release build tm already needs; a debug run would
+  # compile every dependency a second time (~2 GB in target/debug).
   if command -v cargo >/dev/null 2>&1 && [ -d "$DOTFILES/tmux-manager" ]; then
     (
       cd "$DOTFILES/tmux-manager"
-      cargo run --quiet --bin gen-schema 2>/dev/null || true
+      cargo run --release --quiet --bin gen-schema 2>/dev/null || true
     )
   fi
 
@@ -67,7 +69,7 @@ custom_tmux_manager() {
   fi
 
   if [ -x "$out" ]; then
-    if ! find "$dir/src" "$dir/Cargo.toml" -type f -newer "$out" \
+    if ! find "$dir/src" "$dir/Cargo.toml" "$dir/Cargo.lock" -type f -newer "$out" \
         -print -quit 2>/dev/null | grep -q .; then
       install_tm_completions
       install_tm_schema
@@ -78,7 +80,7 @@ custom_tmux_manager() {
   log "building tm (tmux-manager)..."
   if ! (
     cd "$dir"
-    cargo run --quiet --bin gen-schema
+    cargo run --release --quiet --bin gen-schema
     cargo build --release --quiet
   ); then
     log "warning: tm build failed — skipping" >&2
