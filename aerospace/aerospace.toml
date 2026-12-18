@@ -41,6 +41,7 @@ automatically-unhide-macos-hidden-apps = true
   inner.vertical = 8
 
 [mode.main.binding]
+  cmd-space = 'exec-and-forget "$HOME/.local/bin/launcher"'
   alt-slash = 'layout tiles horizontal vertical'
   alt-comma = 'layout accordion horizontal vertical'
   alt-shift-space = 'layout floating tiling'
