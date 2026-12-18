@@ -126,7 +126,6 @@ verify_kitty_ssh_conf
 link_kitty_os_conf
 link_alacritty_os_toml
 link_ghostty_os_conf
-seed_appearance_themes
 
 if [ "$MIGRATE_TM" = 1 ]; then
   migrate_tmux_manager_config
@@ -134,6 +133,7 @@ fi
 
 FAILED_HOOKS=""
 apply_manifest_hooks
+seed_appearance_themes
 
 if [ -n "$FAILED_HOOKS" ]; then
   log "finished, but these steps failed:$FAILED_HOOKS (see the messages above)" >&2

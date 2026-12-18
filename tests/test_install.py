@@ -1,6 +1,8 @@
+import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -586,6 +588,121 @@ class GitHookTests(unittest.TestCase):
             chained = commit("feat: triggers local hook")
             self.assertNotEqual(chained.returncode, 0)
             self.assertIn("local hook ran", chained.stderr)
+
+
+class AgentHooksAndStatuslineTests(unittest.TestCase):
+    def run_bash(self, home, command):
+        script = (
+            'DOTFILES="$1"; log() { echo "$*"; }; check_ok() { echo "ok $*"; }; '
+            'check_note() { echo "note $*"; }; check_bad() { echo "bad $*"; }; '
+            + command
+        )
+        return subprocess.run(
+            ["bash", "-ec", script, "test", str(REPO)], capture_output=True, text=True,
+            env={**os.environ, "HOME": str(home)},
+        )
+
+    def test_agy_hook_applies_settings_and_keybindings_in_isolated_home(self):
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            agy_dir = home / ".gemini/antigravity-cli"
+            agy_dir.mkdir(parents=True)
+            live = agy_dir / "settings.json"
+            live.write_text(json.dumps({
+                "model": "Gemini 4 Neon (High)",
+                "lightColorScheme": "colorblind-friendly light",
+                "trustedWorkspaces": ["/tmp/local-proj"],
+                "statusLine": {"type": "command", "command": "old", "hideVimModeIndicator": False},
+            }))
+
+            before = self.run_bash(home, 'source "$1/install/lib/agy.sh"; check_hook_agy')
+            self.assertIn("bad shared Antigravity settings", before.stdout)
+            self.assertIn("bad shared Antigravity keybindings", before.stdout)
+
+            res = self.run_bash(home, 'source "$1/install/lib/agy.sh"; run_hook_agy')
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            merged = json.loads(live.read_text())
+            self.assertEqual(merged["model"], "Gemini 4 Neon (High)")
+            self.assertEqual(merged["trustedWorkspaces"], ["/tmp/local-proj"])
+            self.assertEqual(merged["colorScheme"], "adaptive")
+            self.assertEqual(merged["darkColorScheme"], "tokyo night")
+            self.assertNotIn("lightColorScheme", merged)
+            self.assertNotIn("hideVimModeIndicator", merged["statusLine"])
+            self.assertTrue(merged["showThinking"])
+            self.assertEqual(stat.S_IMODE(live.stat().st_mode), 0o600)
+
+            keys = json.loads((agy_dir / "keybindings.json").read_text())
+            self.assertEqual(keys["voice.start_dictation"], [])
+            self.assertEqual(keys["live.toggle"], [])
+
+            after = self.run_bash(home, 'source "$1/install/lib/agy.sh"; check_hook_agy')
+            self.assertNotIn("bad ", after.stdout)
+            self.assertIn("ok shared Antigravity settings applied", after.stdout)
+            self.assertIn("ok shared Antigravity keybindings applied", after.stdout)
+
+    def test_claude_hook_applies_settings_and_themes_in_isolated_home(self):
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            claude_dir = home / ".claude"
+            claude_dir.mkdir(parents=True)
+            live = claude_dir / "settings.json"
+            live.write_text(json.dumps({
+                "model": "sonnet",
+                "mcpServers": {"local": {"command": "echo"}},
+            }))
+
+            before = self.run_bash(home, 'source "$1/install/lib/check.sh"; check_hook_claude')
+            self.assertIn("MISSING  shared Claude settings", before.stderr)
+
+            res = self.run_bash(home, 'source "$1/install/lib/claude.sh"; run_hook_claude')
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            merged = json.loads(live.read_text())
+            self.assertEqual(merged["model"], "sonnet")
+            self.assertEqual(merged["mcpServers"], {"local": {"command": "echo"}})
+            self.assertEqual(merged["attribution"], {"commit": "", "pr": ""})
+            self.assertEqual(merged["viewMode"], "focus")
+            self.assertEqual(merged["vimInsertModeRemaps"], {"jk": "<Esc>"})
+            self.assertTrue((claude_dir / "themes/gruvbox-dark.json").is_file())
+            self.assertFalse((claude_dir / "themes/gruvbox-dark.json").is_symlink())
+            self.assertTrue((claude_dir / "themes/gruvbox-light.json").is_file())
+
+            after = self.run_bash(home, 'source "$1/install/lib/check.sh"; check_hook_claude')
+            self.assertEqual(after.stderr, "")
+            self.assertIn("shared Claude settings applied", after.stdout)
+
+    def test_agent_statusline_formats_agy_and_claude_single_line(self):
+        script = REPO / ".local/bin/agent-statusline"
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            env = {**os.environ, "HOME": str(home), "COLUMNS": "140"}
+
+            agy_payload = json.dumps({
+                "workspace": {"current_dir": f"{home}/dotfiles"},
+                "model": {"id": "Gemini 4 Neon (High)", "display_name": "Gemini 4 Neon (High)", "effort": "high"},
+                "email": "user@example.com",
+                "context_window": {"used_percentage": 14.8},
+                "quota": {"gemini-5h": {"remaining_fraction": 0.90}, "gemini-weekly": {"remaining_fraction": 0.43}},
+                "terminal_width": 140,
+            })
+            agy_out = subprocess.run([str(script), "agy"], input=agy_payload, capture_output=True, text=True, check=True, env=env)
+            self.assertEqual(agy_out.stdout.splitlines(), [
+                "\033[36m[Gemini 4 Neon · high · user@example.com]\033[0m ~/dotfiles · ctx 14% · 5h 90% · 7d 43%"
+            ])
+
+            (home / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": "claude@example.com"}}))
+            claude_payload = json.dumps({
+                "workspace": {"current_dir": f"{home}/work"},
+                "model": {"display_name": "Sonnet 5.5"},
+                "effort": "high",
+                "context_window": {"used_percentage": 22.9},
+                "rate_limits": {"five_hour": {"used_percentage": 18.2}, "seven_day": {"used_percentage": 41.6}},
+            })
+            claude_out = subprocess.run([str(script), "claude"], input=claude_payload, capture_output=True, text=True, check=True, env=env)
+            self.assertEqual(claude_out.stdout.splitlines(), [
+                "\033[36m[Sonnet 5.5 · high · claude@example.com]\033[0m ~/work · ctx 22% · 5h 82% · 7d 58%"
+            ])
 
 
 if __name__ == "__main__":

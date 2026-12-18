@@ -1,8 +1,61 @@
 {
   "env": {
+    "CLAUDE_CODE_SCROLL_SPEED": "4",
     "CLAUDE_CODE_TMUX_TRUECOLOR": "1"
   },
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "permissions": {
+    "defaultMode": "auto"
+  },
+  "worktree": {
+    "baseRef": "head"
+  },
   "tui": "fullscreen",
+  "viewMode": "focus",
+  "editorMode": "vim",
+  "vimInsertModeRemaps": {
+    "jk": "<Esc>"
+  },
+  "autoScrollEnabled": true,
+  "prefersReducedMotion": true,
+  "timeFormat": "24-hour",
+  "verbose": false,
+  "showThinkingSummaries": true,
+  "showTurnDuration": true,
+  "respondToBashCommands": true,
+  "skipDangerousModePermissionPrompt": true,
+  "useAutoModeDuringPlan": true,
+  "askUserQuestionTimeout": "60s",
+  "dialogExpiry": "60s",
+  "feedbackDrafts": "off",
+  "feedbackSurveyRate": 0,
+  "promptSuggestionEnabled": false,
+  "awaySummaryEnabled": false,
+  "emojiCompletionEnabled": false,
+  "voice": {
+    "enabled": false
+  },
+  "autoCompactEnabled": false,
+  "precomputeCompactionEnabled": false,
+  "idleCompaction": false,
+  "switchModelsOnFlag": true,
+  "autoContinueAtUsageLimit": false,
+  "fileCheckpointingEnabled": false,
+  "terminalProgressBarEnabled": false,
+  "remoteControlAtStartup": false,
+  "disableRemoteControl": true,
+  "crossSessionInbound": "refuse",
+  "inputNeededNotifEnabled": false,
+  "agentPushNotifEnabled": false,
+  "enableArtifact": false,
+  "disableArtifact": true,
+  "enableWorkflows": false,
+  "disableWorkflows": true,
+  "workflowKeywordTriggerEnabled": false,
+  "disableDeepLinkRegistration": "disable",
   "disableClaudeAiConnectors": true,
   "syncClaudeAiPlugins": false,
   "syncClaudeAiSkills": false,

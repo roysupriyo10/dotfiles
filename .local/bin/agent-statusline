@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Shared status line for agent CLIs — session token usage.
-# Usage: agent-statusline <claude|cursor|agy>
+# Shared status line for agent CLIs.
+# Usage: agent-statusline <claude|cursor|agy|grok>
 #
-# All three CLIs pipe the same Claude Code statusline JSON contract on stdin
-# (model.display_name, context_window.*). Mode differences:
-#   claude  vim mode shown by the CLI's built-in indicator, never here
-#   cursor  a custom statusline replaces Cursor's whole default row, so this
-#           script must render the vim mode and "Run Everything" badge itself;
-#           width arrives as render_width_chars in the payload
-#   agy     Antigravity CLI; payload is a clone of Claude Code's
+# All four CLIs pipe a compatible JSON payload on stdin (model.*, cwd /
+# workspace.current_dir, context_window.*, plus rate_limits or quota where
+# supported). Mode differences:
+#   claude  account email cached from .claude.json; rate_limits.{five_hour,seven_day}
+#   agy     email, terminal_width, and quota buckets arrive directly in payload
+#   cursor  replaces Cursor's whole default row, so vim mode and "Run Everything"
+#           badge are rendered here; width arrives as render_width_chars
+#   grok    same stdin contract via [ui.status_line] type = "command"
 #
 # Kept fast on purpose: a single jq pass, everything else pure bash (no forks),
 # since the script is re-run on every statusline refresh. Must stay bash-3.2
@@ -20,28 +21,12 @@ mode="${1:-claude}"
 
 if [[ "$mode" == "cursor" ]]; then
   # Cursor's runner is not confirmed to close stdin after writing the payload;
-  # the pre-consolidation script always guarded the read, so keep that here.
+  # guard the read so a lingering stdin never stalls rendering.
   tmp=$(mktemp); timeout 0.2 cat > "$tmp" || true; payload=$(cat "$tmp"); rm -f "$tmp"
 else
   payload=$(cat)
 fi
 [[ -z "$payload" ]] && payload='{}'
-
-# Sets $FMT: 12345 -> 12.3k, 1234567 -> 1.23M (rounded, fixed decimals).
-fmt_num() {
-  local n="${1:-}" t
-  if [[ -z "$n" || "$n" == "null" ]]; then
-    FMT="—"
-  elif (( n >= 1000000 )); then
-    t=$(( (n + 5000) / 10000 ))
-    printf -v FMT '%d.%02dM' $(( t / 100 )) $(( t % 100 ))
-  elif (( n >= 1000 )); then
-    t=$(( (n + 50) / 100 ))
-    printf -v FMT '%d.%dk' $(( t / 10 )) $(( t % 10 ))
-  else
-    FMT="$n"
-  fi
-}
 
 # Sets $TRUNC: $1 cut to at most $2 chars, with a trailing … when cut.
 truncate_plain() {
@@ -55,42 +40,84 @@ truncate_plain() {
   fi
 }
 
-# One jq pass: line 1 is the scalar fields as TSV, remaining lines are
-# current_usage numeric entries as "key<TAB>value". Nulls become the string
-# "null", never an empty column — read collapses consecutive tabs (tab is IFS
-# whitespace), which would shift every following field left.
-model="?" in_tok=0 out_tok="null" size=0 pct=0 rem="null"
-vim_mode="null" autorun=false pay_width="null" effort="default"
-parts=()
-first=1
-while IFS=$'\t' read -r a b c d e f g h i j; do
-  if (( first )); then
-    first=0
-    model="${a:-?}" in_tok="${b:-0}" out_tok="$c" size="${d:-0}" pct="${e:-0}" rem="$f"
-    vim_mode="$g" autorun="$h" pay_width="$i" effort="${j:-default}"
-  elif [[ -n "$b" ]]; then
-    fmt_num "$b"
-    parts+=("${a//_/ }=$FMT")
+# Sets $TRUNC_LEFT: keeps the trailing part of a path (with leading …) so the
+# current folder stays readable when narrow.
+truncate_path() {
+  local text="$1" max="$2"
+  if (( ${#text} <= max )); then
+    TRUNC_LEFT="$text"
+  elif (( max <= 1 )); then
+    TRUNC_LEFT="…"
+  else
+    TRUNC_LEFT="…${text:${#text}-(max-1)}"
   fi
-done < <(jq -r '
-  ([ (.model.display_name // "?"),
-     (.context_window.total_input_tokens // 0),
-     (.context_window.total_output_tokens // "null"),
-     (.context_window.context_window_size // 0),
-     ((.context_window.used_percentage // 0) | floor),
-     ((.context_window.remaining_percentage | if . != null then floor else null end) // "null"),
-     (.vim.mode // "null"),
-     (.autorun // false),
-     (.render_width_chars // "null"),
-     ( ( (.effort // .model.effort // .reasoning_effort)
-         | if type == "object" then .level else . end )
-       // "default" | tostring )
-   ] | @tsv),
-  ((.context_window.current_usage // {}) | to_entries[]
-   | select(.value | type == "number") | [.key, .value] | @tsv)
+}
+
+# One jq pass returning a single TSV row. Nulls become the literal "null",
+# never an empty column — read collapses consecutive tabs (tab is IFS
+# whitespace), which would shift every following field left.
+model="?" effort="default" pay_email="null" cwd="null" pct=0
+q5h="null" q7d="null" vim_mode="null" autorun=false pay_width="null"
+
+IFS=$'\t' read -r model effort pay_email cwd pct q5h q7d vim_mode autorun pay_width < <(jq -r '
+  def clamp_pct: if . < 0 then 0 elif . > 100 then 100 else . end;
+  def bucket_pct($q; $keys):
+    ([ $keys[] | $q[.] | select(. != null and (.disabled // false) != true and .remaining_fraction != null)
+       | ((.remaining_fraction * 100) | round | clamp_pct)
+     ] | first) // null;
+
+  (.model.display_name // "?") as $raw_model |
+  ( ( (.effort // .model.effort // .reasoning_effort)
+      | if type == "object" then .level else . end ) // "" | tostring ) as $raw_effort |
+  # If display_name ends with "(High)" etc., avoid duplicating the effort label.
+  (if ($raw_model | test("\\s+\\((none|low|medium|high|xhigh|extra|max)\\)$"; "i")) then
+     ($raw_model | capture("^(?<name>.*?)\\s+\\((?<lvl>none|low|medium|high|xhigh|extra|max)\\)$"; "i"))
+   else
+     {name: $raw_model, lvl: ""}
+   end) as $parsed |
+  ($parsed.name | if length > 0 then . else $raw_model end) as $model_name |
+  ((if ($raw_effort | length) > 0 then $raw_effort
+    elif ($parsed.lvl | length) > 0 then ($parsed.lvl | ascii_downcase)
+    else "default" end)) as $eff |
+
+  # Quota remaining %: Claude rate_limits (used -> left) or Agy quota buckets (remaining_fraction).
+  ((.model.id // .model.display_name // "") | ascii_downcase) as $mid |
+  (.quota // {}) as $q |
+  (if ($mid | test("claude|gpt|openai|opus|sonnet|haiku")) then "3p" else "gemini" end) as $fam |
+  (if .rate_limits.five_hour.used_percentage != null then
+     ((100 - .rate_limits.five_hour.used_percentage) | round | clamp_pct)
+   else
+     bucket_pct($q; [
+       "\($fam)-5h",
+       ($q | keys[] | select(endswith("-5h")))
+     ])
+   end) as $rem5h |
+  (if .rate_limits.seven_day.used_percentage != null then
+     ((100 - .rate_limits.seven_day.used_percentage) | round | clamp_pct)
+   else
+     bucket_pct($q; [
+       "\($fam)-weekly",
+       ($q | keys[] | select(endswith("-weekly")))
+     ])
+   end) as $rem7d |
+
+  [ $model_name,
+    $eff,
+    (.email // .account.email // "null"),
+    (.workspace.current_dir // .cwd // "null"),
+    ((.context_window.used_percentage // 0) | floor),
+    ($rem5h // "null"),
+    ($rem7d // "null"),
+    (.vim.mode // "null"),
+    (.autorun // false),
+    (.render_width_chars // .terminal_width // "null")
+  ] | @tsv
 ' <<< "$payload")
 
-if [[ "$mode" == "cursor" && "$pay_width" != "null" && -n "$pay_width" ]]; then
+[[ -z "$model" || "$model" == "null" ]] && model="?"
+[[ -z "$effort" || "$effort" == "null" ]] && effort="default"
+
+if [[ "$pay_width" != "null" && -n "$pay_width" ]]; then
   width="$pay_width"
 elif [[ -n "${COLUMNS:-}" ]]; then
   width="$COLUMNS"
@@ -110,21 +137,11 @@ if [[ "$mode" == "cursor" ]]; then
   fi
 fi
 
-fmt_num "$in_tok"; in_fmt="$FMT"
-fmt_num "$out_tok"; out_fmt="$FMT"
-fmt_num "$size"; size_fmt="$FMT"
-
-stats="session in $in_fmt · out $out_fmt · ctx ${pct}% of $size_fmt"
-[[ -n "$rem" && "$rem" != "null" ]] && stats+=" (${rem}% left)"
-
-# Reasoning effort lives inside the model tag: [Opus 4.8 · high]. CLIs that
-# don't report it fall back to "default" (jq default above), so the tag shape
-# stays constant across harnesses.
-[[ -z "$effort" || "$effort" == "null" ]] && effort="default"
-
-# Which login (claude and claude-1 differ by CLAUDE_CONFIG_DIR); the email is cached so a refresh stays fork-free.
+# Logged-in account: prefer payload email (agy), otherwise cached Claude login.
 acct=""
-if [[ "$mode" == "claude" ]]; then
+if [[ -n "$pay_email" && "$pay_email" != "null" ]]; then
+  acct="$pay_email"
+elif [[ "$mode" == "claude" ]]; then
   cfg="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
   key="${CLAUDE_CONFIG_DIR:-default}"
   cache="${XDG_CACHE_HOME:-$HOME/.cache}/agent-statusline/email-${key//\//_}"
@@ -133,19 +150,47 @@ if [[ "$mode" == "claude" ]]; then
   fi
   [[ -f "$cache" ]] && read -r acct < "$cache"
 fi
+
 model_tag="$model · $effort${acct:+ · $acct}"
 
-max_stats=$(( width - (${#vim_plain} + 2 + ${#model_tag} + ${#run_plain} + 1) ))
-(( max_stats < 1 )) && max_stats=1
-truncate_plain "$stats" "$max_stats"
-
-printf '%s\033[36m[%s]\033[0m%s %s\n' "$vim_col" "$model_tag" "$run_col" "$TRUNC"
-
-if (( ${#parts[@]} > 0 )); then
-  last="last call: ${parts[0]}"
-  if (( ${#parts[@]} > 1 )); then
-    for p in "${parts[@]:1}"; do last+=" · $p"; done
+# Shorten $HOME to ~ for display.
+dir_disp=""
+if [[ -n "$cwd" && "$cwd" != "null" ]]; then
+  if [[ "$cwd" == "$HOME" ]]; then
+    dir_disp="~"
+  elif [[ "$cwd" == "$HOME/"* ]]; then
+    dir_disp="~${cwd#"$HOME"}"
+  else
+    dir_disp="$cwd"
   fi
-  truncate_plain "$last" "$width"
-  printf '\033[90m%s\033[0m\n' "$TRUNC"
 fi
+
+metrics="ctx ${pct}%"
+[[ -n "$q5h" && "$q5h" != "null" ]] && metrics+=" · 5h ${q5h}%"
+[[ -n "$q7d" && "$q7d" != "null" ]] && metrics+=" · 7d ${q7d}%"
+
+# Reserve space for the prefix tag and keep metrics visible by trimming cwd first.
+max_right=$(( width - (${#vim_plain} + 2 + ${#model_tag} + ${#run_plain} + 1) ))
+(( max_right < 1 )) && max_right=1
+
+if [[ -n "$dir_disp" ]]; then
+  full_right="$dir_disp · $metrics"
+  if (( ${#full_right} <= max_right )); then
+    right="$full_right"
+  else
+    # Keep " · " + metrics intact when there is room for at least 6 chars of cwd.
+    avail_dir=$(( max_right - 3 - ${#metrics} ))
+    if (( avail_dir >= 6 )); then
+      truncate_path "$dir_disp" "$avail_dir"
+      right="$TRUNC_LEFT · $metrics"
+    else
+      truncate_plain "$metrics" "$max_right"
+      right="$TRUNC"
+    fi
+  fi
+else
+  truncate_plain "$metrics" "$max_right"
+  right="$TRUNC"
+fi
+
+printf '%s\033[36m[%s]\033[0m%s %s\n' "$vim_col" "$model_tag" "$run_col" "$right"

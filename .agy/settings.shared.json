@@ -1,8 +1,21 @@
 {
+  "allowNonWorkspaceAccess": true,
+  "altScreenMode": "always",
+  "colorScheme": "adaptive",
+  "darkColorScheme": "tokyo night",
+  "notifications": true,
+  "queuedMessages": "send-immediately",
+  "runningLightSpeed": "off",
+  "sharedServer": "auto-start",
+  "showFeedbackSurvey": false,
+  "showThinking": true,
+  "showTips": false,
   "statusLine": {
     "type": "command",
     "command": "~/.local/bin/agent-statusline agy",
-    "padding": 0,
-    "hideVimModeIndicator": false
-  }
+    "enabled": true
+  },
+  "toolPermission": "always-proceed",
+  "useTerminalCursor": true,
+  "verbosity": "low"
 }
