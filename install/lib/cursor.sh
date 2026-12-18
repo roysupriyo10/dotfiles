@@ -39,6 +39,7 @@ run_hook() {
     private) run_hook_private ;;
     firecrawl) run_hook_firecrawl ;;
     gopass) run_hook_gopass ;;
+    git) run_hook_git ;;
     tmux-plugins) run_hook_tmux_plugins ;;
     ssh-server) run_hook_ssh_server ;;
     ssh-client) run_hook_ssh_client ;;

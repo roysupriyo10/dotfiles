@@ -525,7 +525,8 @@ class GitHookTests(unittest.TestCase):
             check_before = self.run_step(home, "check_hook_git")
             self.assertIn("bad global git core.hooksPath", check_before.stdout)
 
-            first = self.run_step(home)
+            # Exercise dispatch through run_hook as install.sh does.
+            first = self.run_step(home, 'source "$1/install/lib/cursor.sh"; run_hook git')
             self.assertEqual(first.returncode, 0)
             self.assertIn(f"core.hooksPath={hooks}", first.stdout)
 
