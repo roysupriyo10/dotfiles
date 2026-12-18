@@ -15,6 +15,7 @@
 #   5. manifest: HOOK (cursor/claude — need jq; darwin-keymap — LaunchAgent + hidutil;
 #      darwin-appearance — LaunchAgent + swiftc; tmux-plugins — clones TPM;
 #      gopass — the git pull setting its store needs;
+#      git — global core.hooksPath for the shared commit-msg hook;
 #      ssh-server — sshd/sysctl drop-ins, needs sudo; ssh-client — ~/.ssh include)
 #
 # Flags:
@@ -72,6 +73,8 @@ SYNC=1
 . "$INSTALL_DIR/lib/firecrawl.sh"
 # shellcheck source=lib/gopass.sh
 . "$INSTALL_DIR/lib/gopass.sh"
+# shellcheck source=lib/git.sh
+. "$INSTALL_DIR/lib/git.sh"
 # shellcheck source=lib/tmux-plugins.sh
 . "$INSTALL_DIR/lib/tmux-plugins.sh"
 # shellcheck source=lib/ssh.sh

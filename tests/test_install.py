@@ -499,5 +499,93 @@ class GopassStoreTests(unittest.TestCase):
             self.assertEqual(self.pull_setting(store), "true")
 
 
+class GitHookTests(unittest.TestCase):
+    def run_step(self, home, command="run_hook_git"):
+        script = (
+            'log() { echo "$*"; }; check_ok() { echo "ok $*"; }; check_note() { echo "note $*"; }; '
+            'check_bad() { echo "bad $*"; }; source "$1/install/lib/git.sh"; ' + command
+        )
+        return subprocess.run(
+            ["bash", "-c", script, "test", str(REPO)], capture_output=True, text=True,
+            env={
+                **os.environ,
+                "HOME": str(home),
+                "GIT_CONFIG_GLOBAL": str(Path(home) / ".gitconfig"),
+                "GIT_CONFIG_SYSTEM": "/dev/null",
+            },
+        )
+
+    def test_sets_and_checks_global_hooks_path(self):
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            hooks = home / ".config/git/hooks"
+            hooks.mkdir(parents=True)
+            (hooks / "commit-msg").symlink_to(REPO / "git/hooks/commit-msg")
+
+            check_before = self.run_step(home, "check_hook_git")
+            self.assertIn("bad global git core.hooksPath", check_before.stdout)
+
+            first = self.run_step(home)
+            self.assertEqual(first.returncode, 0)
+            self.assertIn(f"core.hooksPath={hooks}", first.stdout)
+
+            # Second run is a quiet no-op.
+            second = self.run_step(home)
+            self.assertEqual(second.returncode, 0)
+            self.assertEqual(second.stdout, "")
+
+            check_after = self.run_step(home, "check_hook_git")
+            self.assertNotIn("bad ", check_after.stdout)
+            self.assertIn(f"ok global git hooksPath ({hooks})", check_after.stdout)
+            self.assertIn("ok global commit-msg hook is executable", check_after.stdout)
+
+    def test_commit_msg_hook_enforces_single_line_and_blocks_attributions(self):
+        hook = REPO / "git/hooks/commit-msg"
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root) / "repo"
+            env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+            subprocess.run(["git", "init", "-q", str(repo)], check=True, env=env)
+            subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", str(hook.parent)], check=True, env=env)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True, env=env)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True, env=env)
+
+            def commit(msg):
+                return subprocess.run(
+                    ["git", "-C", str(repo), "commit", "--allow-empty", "-m", msg],
+                    capture_output=True, text=True, env=env,
+                )
+
+            self.assertEqual(commit("feat: clean single-line commit").returncode, 0)
+
+            # Verbose scissors diff and comment lines are ignored.
+            verbose_msg = (
+                "feat: allow verbose diff\n\n"
+                "# Please enter the commit message.\n"
+                "# ------------------------ >8 ------------------------\n"
+                "diff --git a/foo b/foo\n+Co-Authored-By: ignored after scissors\n"
+            )
+            self.assertEqual(commit(verbose_msg).returncode, 0)
+
+            for bad_msg, expected in [
+                ("feat: subject\n\nextra body line", "must be exactly one line"),
+                ("feat: one line Co-Authored-By: Bot <bot@example.com>", "attributions are not allowed"),
+                ("feat: subject\n\nCo-Authored-By: Claude <noreply@anthropic.com>", "attributions are not allowed"),
+                ("feat: subject\n\nClaude-Session: https://claude.ai/code/session_123", "attributions are not allowed"),
+                ("feat: subject\n\nSigned-off-by: Someone <s@example.com>", "attributions are not allowed"),
+                ("feat: generated with AI", "attributions are not allowed"),
+            ]:
+                res = commit(bad_msg)
+                self.assertNotEqual(res.returncode, 0, f"expected rejection for: {bad_msg!r}")
+                self.assertIn(expected, res.stderr)
+
+            # Chains to a repo-local commit-msg hook when present and executable.
+            local_hook = repo / ".git/hooks/commit-msg"
+            local_hook.write_text('#!/bin/sh\necho "local hook ran" >&2\nexit 1\n')
+            local_hook.chmod(0o755)
+            chained = commit("feat: triggers local hook")
+            self.assertNotEqual(chained.returncode, 0)
+            self.assertIn("local hook ran", chained.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,7 @@ LINK fzf ${HOME}/.config/fzf
 LINK tmux ${HOME}/.config/tmux
 LINK nvim ${HOME}/.config/nvim
 LINK gopass ${HOME}/.config/gopass
+MIRROR git/hooks ${HOME}/.config/git/hooks
 MIRROR .local/bin ${HOME}/.local/bin
 
 LINUX LINK .zprofile ${HOME}/.zprofile
@@ -44,6 +45,7 @@ HOOK rpaste
 HOOK private
 HOOK firecrawl
 HOOK gopass
+HOOK git
 HOOK tmux-plugins
 HOOK ssh-server
 HOOK ssh-client

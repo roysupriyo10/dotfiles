@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -eu
+
+# Ignore comment lines and anything after Git's scissors line (git commit -v).
+message=$(awk '
+  /^# -+ >8 -+$/ { exit }
+  /^#/ { next }
+  { print }
+' "$1")
+
+if printf '%s\n' "$message" | grep -qiE 'co-authored-by|signed-off-by|generated with|noreply@|claude-session:'; then
+  echo "commit-msg: attributions are not allowed" >&2
+  exit 1
+fi
+
+lines=$(printf '%s\n' "$message" | awk 'NF { count++ } END { print count + 0 }')
+if [ "$lines" -ne 1 ]; then
+  echo "commit-msg: the message must be exactly one line, found $lines" >&2
+  exit 1
+fi
+
+local_hook="$(git rev-parse --git-dir)/hooks/commit-msg"
+if [ -x "$local_hook" ] && ! [ "$local_hook" -ef "$0" ]; then
+  exec "$local_hook" "$@"
+fi
