@@ -9,6 +9,12 @@ custom_desktop_manager() {
   install_dst="${HOME}/.local/bin/dm"
 
   command -v sway >/dev/null 2>&1 || return 0
+
+  if ! submodule_ready desktop-manager; then
+    log "skipping desktop-manager — $(submodule_status_reason desktop-manager)" >&2
+    return 0
+  fi
+
   if ! command -v cargo >/dev/null 2>&1; then
     log "skipping desktop-manager build — cargo not available" >&2
     return 0

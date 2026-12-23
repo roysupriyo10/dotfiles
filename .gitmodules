@@ -22,3 +22,7 @@
 	path = rpaste
 	url = github.com:roysupriyo10/rpaste
 	ignore = untracked
+[submodule "desktop-manager"]
+	path = desktop-manager
+	url = github.com:roysupriyo10/desktop-manager
+	ignore = untracked
