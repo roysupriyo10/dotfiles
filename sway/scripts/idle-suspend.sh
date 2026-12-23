@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Suspend after the idle timeout, but only on battery and never while
-# keep-awake holds a command (an agent run, a build). Run by swayidle:
+# Idle sleep, run by swayidle (config.d/99-autostart.conf):
 #
-#   timeout 600 'idle-suspend.sh start' resume 'idle-suspend.sh cancel'
+#   start   nothing held: suspend now. swayidle's before-sleep locks first and
+#           the kernel turns the panel off, so nothing else touches the outputs.
+#           keep-awake holds a command (an agent run, a build): lock, turn the
+#           displays off, and suspend once the last hold ends.
+#   cancel  back at the machine: stop that wait and turn the displays on
 #
-# start waits while anything is held and suspends once nothing is; coming back
-# to the machine runs cancel, which stops the wait. The display is not held:
-# swayidle still turns it off at its own timeout.
+# Only machines with a battery ever suspend from idle.
 
 set -euo pipefail
 
@@ -15,45 +16,69 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/awake-holders.sh"
 
 POWER_DIR="${POWER_SUPPLY_DIR:-/sys/class/power_supply}"
+DISPLAY_POWER="${DISPLAY_POWER:-$SCRIPT_DIR/display-power.sh}"
 WAITER="$AWAKE_DIR/.suspend-waiter"
 POLL="${IDLE_SUSPEND_POLL:-15}"
 
-# On battery: a battery is present and no mains supply is online. Machines
-# without a battery never suspend from idle.
-on_battery() {
-    local supply type battery=0
+has_battery() {
+    local supply
     for supply in "$POWER_DIR"/*; do
-        [[ -r "$supply/type" ]] || continue
-        type=$(<"$supply/type")
-        case "$type" in
-            Mains) [[ "$(cat "$supply/online" 2>/dev/null)" != 1 ]] || return 1 ;;
-            Battery) battery=1 ;;
-        esac
+        [[ "$(cat "$supply/type" 2>/dev/null)" == Battery ]] || continue
+        # Mice and headsets report a battery too, with scope "Device".
+        [[ "$(cat "$supply/scope" 2>/dev/null)" == Device ]] || return 0
     done
-    (( battery ))
+    return 1
+}
+
+# A display that can't be reached must not stop the machine from sleeping.
+displays() {
+    "$DISPLAY_POWER" "$1" || echo "idle-suspend: displays $1 failed" >&2
+}
+
+suspend() {
+    systemctl suspend-then-hibernate
+}
+
+waiter_pid() {
+    local pid recorded
+    [[ -f "$WAITER" ]] || return 1
+    read -r pid recorded < "$WAITER" || true
+    [[ -n "${pid:-}" && "$(awake_starttime "$pid" 2>/dev/null)" == "${recorded:-x}" ]] || return 1
+    printf '%s' "$pid"
+}
+
+wait_for_holds() {
+    printf '%s %s\n' "$BASHPID" "$(awake_starttime "$BASHPID")" > "$WAITER"
+    trap 'rm -f "$WAITER"' EXIT
+    trap 'exit 0' TERM
+    while [[ -n "$(awake_labels)" ]]; do
+        sleep "$POLL" &
+        wait $! || true
+    done
+    suspend
 }
 
 start() {
+    has_battery || { displays off; return 0; }
+    if [[ -z "$(awake_labels)" ]]; then
+        suspend
+        return 0
+    fi
+    displays off
+    waiter_pid >/dev/null && return 0
     mkdir -p "$AWAKE_DIR"
-    printf '%s %s\n' "$$" "$(awake_starttime $$)" > "$WAITER"
-    trap 'rm -f "$WAITER"' EXIT
-    while on_battery; do
-        if [[ -z "$(awake_labels)" ]]; then
-            systemctl suspend-then-hibernate
-            return
-        fi
-        sleep "$POLL"
-    done
+    # In the background: swayidle -w blocks until this script returns, and it
+    # has to stay free to run cancel.
+    wait_for_holds </dev/null >/dev/null 2>&1 &
 }
 
 cancel() {
-    local pid recorded
-    [[ -f "$WAITER" ]] || return 0
-    read -r pid recorded < "$WAITER" || true
-    if [[ -n "${pid:-}" && "$(awake_starttime "$pid" 2>/dev/null)" == "${recorded:-x}" ]]; then
+    local pid
+    if pid=$(waiter_pid); then
         kill "$pid" 2>/dev/null || true
     fi
     rm -f "$WAITER"
+    displays on
 }
 
 case "${1:-}" in

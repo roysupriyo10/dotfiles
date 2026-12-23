@@ -18,7 +18,7 @@ usage() {
 Usage: display-power.sh <on|off|toggle|status> [--recover]
 
   on         Power displays on (external ones only while docked)
-  off        Power displays off (system stays awake)
+  off        Lock, then power displays off (system stays awake)
   toggle     Flip current state
   status     Print on, off, or unknown
   --recover  Retry enable/mode/power (for after-resume / stuck outputs)
@@ -101,6 +101,18 @@ recover_outputs() {
     return 1
 }
 
+# Lock before the displays go dark. Started through Sway so it also works over SSH.
+lock_session() {
+    local i
+    pgrep -x swaylock >/dev/null && return 0
+    swaymsg exec "swaylock -f -c 000000" >/dev/null
+    for i in {1..20}; do
+        pgrep -x swaylock >/dev/null && return 0
+        sleep 0.1
+    done
+    log "swaylock did not start; displays off without a lock" >&2
+}
+
 set_display_power() {
     local state=$1
     local recover=${2:-0}
@@ -113,6 +125,7 @@ set_display_power() {
     fi
 
     if [[ "$state" == "off" ]]; then
+        lock_session
         swaymsg "output * power off" >/dev/null
         log "display power off"
         return 0

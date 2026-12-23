@@ -27,8 +27,13 @@ class KeepAwakeTests(unittest.TestCase):
         systemctl = binaries / "systemctl"
         systemctl.write_text(f'#!/bin/sh\necho "$*" >> "{self.suspended}"\n')
         systemctl.chmod(0o700)
+        self.displays = self.root / "displays"
+        display_power = binaries / "display-power"
+        display_power.write_text(f'#!/bin/sh\necho "$*" >> "{self.displays}"\n')
+        display_power.chmod(0o700)
         self.env = {
             **os.environ,
+            "DISPLAY_POWER": str(display_power),
             "XDG_RUNTIME_DIR": str(self.runtime),
             "POWER_SUPPLY_DIR": str(self.power),
             "IDLE_SUSPEND_POLL": "0.2",
@@ -85,41 +90,63 @@ class KeepAwakeTests(unittest.TestCase):
         self.assertEqual(self.labels(), [])
         self.assertEqual(list(holders.iterdir()), [])
 
-    def test_suspend_waits_for_held_commands_on_battery(self):
+    def wait_until_suspended(self):
+        deadline = time.monotonic() + 5
+        while not self.suspended.exists():
+            self.assertLess(time.monotonic(), deadline, "never suspended")
+            time.sleep(0.05)
+
+    def test_a_held_command_blanks_the_displays_and_sleep_follows_it(self):
         self.supplies(mains=False, battery=True)
         held = self.hold()
-        waiter = self.suspend("start")
+        # It returns at once: swayidle -w waits for it, and must be free to run "cancel".
+        self.assertEqual(self.suspend("start").wait(timeout=5), 0)
+        self.assertEqual(self.displays.read_text(), "off\n")
         time.sleep(1)
         self.assertFalse(self.suspended.exists())
         held.kill()
         held.wait()
         # The killed wrapper never removed its file; it must still stop counting.
-        self.assertEqual(waiter.wait(timeout=5), 0)
+        self.wait_until_suspended()
         self.assertEqual(self.suspended.read_text().strip(), "suspend-then-hibernate")
 
     def test_coming_back_cancels_the_wait(self):
         self.supplies(mains=False, battery=True)
-        self.hold()
-        waiter = self.suspend("start")
-        time.sleep(0.5)
+        held = self.hold()
+        self.assertEqual(self.suspend("start").wait(timeout=5), 0)
         subprocess.run([str(SCRIPTS / "idle-suspend.sh"), "cancel"], env=self.env, check=True)
-        waiter.wait(timeout=5)
-        time.sleep(0.5)
+        held.kill()
+        held.wait()
+        time.sleep(1)
         self.assertFalse(self.suspended.exists())
+        self.assertEqual(self.displays.read_text(), "off\non\n")
 
-    def test_never_suspends_on_mains_or_without_a_battery(self):
-        for supplies in ({"mains": True, "battery": True}, {"mains": False}):
-            with self.subTest(supplies=supplies):
-                for path in sorted(self.power.glob("**/*"), reverse=True):
-                    path.unlink() if path.is_file() else path.rmdir()
-                self.supplies(**supplies)
-                self.assertEqual(self.suspend("start").wait(timeout=5), 0)
-                self.assertFalse(self.suspended.exists())
+    def test_a_display_that_fails_does_not_stop_the_sleep(self):
+        self.supplies(mains=False, battery=True)
+        self.env["DISPLAY_POWER"] = "false"
+        held = self.hold()
+        self.assertEqual(self.suspend("start").wait(timeout=5), 0)
+        held.kill()
+        held.wait()
+        self.wait_until_suspended()
+
+    def test_never_suspends_without_a_battery(self):
+        self.supplies(mains=False)
+        self.assertEqual(self.suspend("start").wait(timeout=5), 0)
+        self.assertFalse(self.suspended.exists())
+        self.assertEqual(self.displays.read_text(), "off\n")
+
+    def test_suspends_on_mains_too(self):
+        self.supplies(mains=True, battery=True)
+        self.assertEqual(self.suspend("start").wait(timeout=5), 0)
+        self.assertTrue(self.suspended.exists())
 
     def test_suspends_right_away_when_nothing_is_held(self):
         self.supplies(mains=False, battery=True)
         self.assertEqual(self.suspend("start").wait(timeout=5), 0)
         self.assertTrue(self.suspended.exists())
+        # The kernel turns the panel off; nothing else may touch the outputs on the way down.
+        self.assertFalse(self.displays.exists())
 
     def test_status_bar_shows_held_commands(self):
         self.hold(label="claude")
