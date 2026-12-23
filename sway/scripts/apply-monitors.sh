@@ -23,11 +23,11 @@ DISPLAYS_CONF="${DISPLAYS_CONF:-$HOME/.config/sway/config.d/variables.d/03-displ
 
 log() { echo "[apply-monitors] $*" >&2; }
 
-# The layout comes from shikane (config.d/10-output.conf).
+# The layout is in Sway's own config (config.d/10-output.conf).
 # This script is only a fallback for machines without that file; set
 # APPLY_MONITORS_FORCE=1 to run it anyway. The lid and display-power scripts
 # still call it, so it must not override the saved layout.
-OUTPUTS_FILE="${OUTPUTS_FILE:-/etc/shikane/config.toml}"
+OUTPUTS_FILE="${OUTPUTS_FILE:-/etc/sway/config.d/displays.conf}"
 if [ -s "$OUTPUTS_FILE" ] && [ "${APPLY_MONITORS_FORCE:-0}" != "1" ]; then
     log "using saved layout from $OUTPUTS_FILE; nothing to do"
     exit 0

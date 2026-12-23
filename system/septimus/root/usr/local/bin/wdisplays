@@ -1,26 +1,32 @@
 #!/usr/bin/env python3
 """wdisplays that saves: arrange, Apply, close the window.
 
-The layout goes to /etc/shikane/config.toml, which every user's session on this
-machine loads, and to the dotfiles copy when this user has one.
+The layout goes to /etc/sway/config.d/displays.conf, which is part of every user's Sway
+config on this machine, so a reload or a monitor that is plugged in needs nothing else.
 
   wdisplays          open the real wdisplays; save on close if the layout changed
   wdisplays --save   save the current layout without opening it
 
-The setup for the connected monitors is updated in place, comments included. A
-monitor that has none yet gets its own, named after its model.
+Sway keeps one setup per monitor, whatever else is connected. So the laptop's screen has one
+place in all of them, and what is saved for a monitor is where it stands from there. The file
+names monitors by serial number, and this repo is public: it stays out of it.
 """
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
-CONFIG = Path(os.environ.get("SHIKANE_CONFIG", "/etc/shikane/config.toml"))
-COPY = Path.home() / f"dotfiles/system/{os.uname().nodename}/root/etc/shikane/config.toml"
+CONFIG = Path(os.environ.get("DISPLAYS_CONFIG", "/etc/sway/config.d/displays.conf"))
 REAL = "/usr/bin/wdisplays"
+HEADER = """\
+# This machine's monitors, for every user. To change or add one: open wdisplays, arrange, Apply
+# and close it (see /usr/local/bin/wdisplays).
+"""
+BLOCK = re.compile(r'^output "([^"\n]+)" \{\n(.*?)^\}\n', re.M | re.S)
+POSITION = re.compile(r"^(\s*position )(-?\d+) (-?\d+)$", re.M)
 
 
 def say(text, failed=False):
@@ -30,105 +36,94 @@ def say(text, failed=False):
 
 
 def live_layout():
-    text = subprocess.run(["shikanectl", "export", "live"], capture_output=True, text=True).stdout
-    profiles = tomllib.loads(text).get("profile", [])
-    if not profiles or not profiles[0].get("output"):
-        raise SystemExit("shikane isn't running, so there is no layout to save")
-    return profiles[0]["output"]
+    """What is on the screens now: {monitor: (is the laptop's, settings)}, None for one that is off."""
+    text = subprocess.run(["swaymsg", "-t", "get_outputs", "-r"], capture_output=True, text=True, check=True).stdout
+    return {monitor(o): (o["name"].startswith("eDP"), settings(o)) for o in json.loads(text)}
 
 
 def monitor(output):
-    """(model, vendor) from a search list; None for a generic search like n%HDMI."""
-    found = dict(item.split("=", 1) for item in output["search"] if re.match(r"[mv]=", item))
-    return (found.get("m"), found.get("v")) if "m" in found else None
+    """The name Sway knows a monitor by, on any socket."""
+    return " ".join(output.get(part) or "Unknown" for part in ("make", "model", "serial"))
 
 
-def clean(outputs):
-    """Settings to write: top-left corner at 0,0 and the scale as it was typed."""
-    points = [tuple(int(n) for n in o["position"].split(",")) for o in outputs]
-    left, top = min(x for x, _ in points), min(y for _, y in points)
-    result = {}
-    for output, (x, y) in zip(outputs, points):
-        result[monitor(output)] = {
-            "mode": f'"{output["mode"]}"',
-            "position": f'"{x - left},{y - top}"',
-            "scale": str(round(output["scale"], 2)),
-            "transform": f'"{output.get("transform", "normal")}"',
-        }
-    return result
+def settings(output):
+    if not output["active"]:
+        return None
+    mode = output["current_mode"]
+    found = {
+        "mode": f'{mode["width"]}x{mode["height"]}@{mode["refresh"] / 1000:.3f}Hz',
+        "position": (output["rect"]["x"], output["rect"]["y"]),
+        "scale": f'{round(output["scale"], 2):g}',
+    }
+    # Said only where it is something else, or was.
+    found["transform"] = output.get("transform") or "normal"
+    return found
 
 
-def update(text, settings):
-    """Returns (new text, profile name)."""
-    profiles = tomllib.loads(text).get("profile", [])
-    index = next(
-        (i for i, p in enumerate(profiles)
-         if len(p["output"]) == len(settings) and {monitor(o) for o in p["output"]} == set(settings)),
-        None,
-    )
-    if index is None:
-        name = "-".join(re.sub(r"[^a-z0-9]+", "-", m.lower()).strip("-") for m, _ in settings if not m.startswith("0x"))
-        block = f'\n[[profile]]\nname = "{name or "laptop-only"}"\n'
-        for (model, vendor), values in settings.items():
-            block += f'\n[[profile.output]]\nenable = true\nsearch = ["m={model}", "v={vendor}"]\n'
-            block += "".join(f"{k} = {v}\n" for k, v in values.items() if (k, v) != ("transform", '"normal"'))
-        return text.rstrip("\n") + "\n" + block, name or "laptop-only"
+def positions(text):
+    return {
+        name: tuple(int(n) for n in found.groups()[1:])
+        for name, body in BLOCK.findall(text)
+        if (found := POSITION.search(body))
+    }
 
-    lines, profile, output, todo = [], -1, -1, {}
 
-    def finish():
-        # settings the block didn't have yet, before the blank lines that end it
-        at = len(lines)
-        while at and not lines[at - 1].strip():
-            at -= 1
-        lines[at:at] = [f"{k} = {v}" for k, v in todo.items() if (k, v) != ("transform", '"normal"')]
-        todo.clear()
+def block(name, body, wanted):
+    """A monitor's block with its new settings. Others in it, such as a colour profile, stay."""
+    lines = {}
+    for line in body.splitlines():
+        if line.strip():
+            lines[line.split()[0]] = line.strip()
+    for key, value in wanted.items():
+        if key == "transform" and value == "normal" and key not in lines:
+            continue
+        lines[key] = f"{key} {value}"
+    return f'output "{name}" {{\n' + "".join(f"    {line}\n" for line in lines.values()) + "}\n"
 
-    for line in text.splitlines():
-        if line.strip().startswith("[["):
-            finish()
-            if line.strip() == "[[profile]]":
-                profile, output = profile + 1, -1
-            else:
-                output += 1
-                if profile == index:
-                    todo.update(settings[monitor(profiles[index]["output"][output])])
-        key = line.split("=", 1)[0].strip()
-        if key in todo:
-            line = f"{key} = {todo.pop(key)}"
-        lines.append(line)
-    finish()
-    return "\n".join(lines) + "\n", profiles[index]["name"]
+
+def update(text, layout):
+    """The file with the layout in it. The laptop's screen stays where the file has it."""
+    known = positions(text)
+    fixed = sorted((name for name in layout if name in known), key=lambda name: not layout[name][0])
+    move = (0, 0)
+    if fixed:
+        now = layout[fixed[0]][1]["position"]
+        move = tuple(there - here for there, here in zip(known[fixed[0]], now))
+    text = text or HEADER
+    for name, (_, found) in layout.items():
+        x, y = (at + by for at, by in zip(found["position"], move))
+        wanted = {**found, "position": f"{x} {y}"}
+        old = next((one for one in BLOCK.finditer(text) if one[1] == name), None)
+        if old:
+            text = text[: old.start()] + block(name, old[2], wanted) + text[old.end():]
+        else:
+            text = text.rstrip("\n") + "\n\n" + block(name, "", wanted)
+    # X11 apps lose the mouse left of or above 0,0, so then everything moves along.
+    places = positions(text).values()
+    right, down = (max(0, -min(axis)) for axis in zip(*places))
+    if right or down:
+        text = POSITION.sub(lambda one: f"{one[1]}{int(one[2]) + right} {int(one[3]) + down}", text)
+    return text
 
 
 def write(path, text):
     if path.exists() and path.read_text() == text:
         return
-    with tempfile.NamedTemporaryFile("w", suffix=".toml") as new:
+    with tempfile.NamedTemporaryFile("w", suffix=".conf") as new:
         new.write(text)
         new.flush()
-        command = ["install", "-m", "644", new.name, str(path)]
-        if not os.access(path, os.W_OK):
+        command = ["install", "-D", "-m", "644", new.name, str(path)]
+        if not os.access(path if path.exists() else path.parent, os.W_OK):
             command = ["sudo"] + ([] if sys.stdin.isatty() else ["-n"]) + command
         subprocess.run(command, check=True)
 
 
 def save():
-    outputs = live_layout()
-    if not all(o["enable"] for o in outputs):
+    layout = live_layout()
+    if any(found is None for _, found in layout.values()):
         raise SystemExit("a screen is off (lid closed?), so nothing was saved")
-    if any(monitor(o) is None for o in outputs):
-        raise SystemExit("a monitor reports no model, so nothing was saved")
-    text, _ = update(CONFIG.read_text(), clean(outputs))
-    tomllib.loads(text)
-    write(CONFIG, text)
-    if COPY.exists():
-        write(COPY, text)
-    subprocess.run(["shikanectl", "reload"], check=False)
-    monitors = [m for m, _ in map(monitor, outputs) if not m.startswith("0x")]
-    say(f"Saved for all users: {' + '.join(monitors + ['laptop'])}")
-    if not COPY.exists():
-        print(f"{COPY} doesn't exist, so only {CONFIG} was updated")
+    write(CONFIG, update(CONFIG.read_text() if CONFIG.exists() else "", layout))
+    say("Saved for all users: " + " + ".join("laptop" if own else name for name, (own, _) in layout.items()))
 
 
 def main():
@@ -145,11 +140,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
         say(f"Layout not saved: {error}", failed=True)
         raise SystemExit(1)
-    except SystemExit as error:
-        if isinstance(error.code, str):
-            say(f"Layout not saved: {error.code}", failed=True)
-            raise SystemExit(1)
-        raise
