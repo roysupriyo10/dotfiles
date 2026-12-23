@@ -12,3 +12,6 @@ adjust-cell-height = -8%
 
 # Use native touchpad scroll speed. Mouse wheels keep the default.
 mouse-scroll-multiplier = precision:1
+
+# No toasts over the terminal ("Copied to clipboard", "Reloaded the configuration").
+app-notifications = false
