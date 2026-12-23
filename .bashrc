@@ -44,6 +44,9 @@ fi
 if command -v tm >/dev/null 2>&1; then
   source <(COMPLETE=bash tm 2>/dev/null)
 fi
+if command -v dm >/dev/null 2>&1; then
+  source <(COMPLETE=bash dm 2>/dev/null)
+fi
 
 # bun
 export BUN_INSTALL="$HOME/.bun"

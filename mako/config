@@ -3,3 +3,22 @@ max-history=3
 default-timeout=10000
 
 on-button-left=dismiss
+
+# Volume, microphone and brightness, from `dm` (desktop-manager/). One line under the top edge:
+# see-through, with the level filled in. popup_columns in dm's config is how many characters fit.
+[app-name=dm]
+anchor=top-center
+layer=overlay
+font=IosevkaTerm Nerd Font Mono Bold 13.5
+format=%s
+width=480
+height=32
+margin=0
+padding=4,12
+border-size=0
+background-color=#1111118c
+text-color=#cccccc
+progress-color=source #444444
+default-timeout=1200
+history=0
+on-button-right=dismiss

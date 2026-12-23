@@ -4,7 +4,7 @@
 #   HARD — abort install: sync_dotfiles, missing lndir, unknown CLI flags
 #   SOFT — warn and continue: CUSTOM tools, PKG installs, cursor hook without jq
 #
-# CUSTOM <name>  — fnm, pnpm, rustup, tmux-manager (lib/tools/*.sh)
+# CUSTOM <name>  — fnm, pnpm, rustup, tmux-manager, desktop-manager (lib/tools/*.sh)
 # PKG <pkg> <cmd> [brew-pkg]
 #   pkg      — yay/pacman package; its homebrew / dnf names come from
 #              install/packages, and it is skipped where nothing ships it
@@ -21,4 +21,5 @@ PKG go go
 PKG gopass gopass
 CUSTOM rustup
 CUSTOM tmux-manager
+LINUX CUSTOM desktop-manager
 LINUX PKG ydotool ydotool

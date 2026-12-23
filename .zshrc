@@ -169,6 +169,9 @@ fi
 if command -v tm >/dev/null 2>&1; then
   source <(COMPLETE=zsh tm)
 fi
+if command -v dm >/dev/null 2>&1; then
+  source <(COMPLETE=zsh dm)
+fi
 
 # bun completions: compdef, so after the last compinit above wipes earlier ones
 [ -s "$BUN_INSTALL/_bun" ] && source "$BUN_INSTALL/_bun"

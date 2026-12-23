@@ -10,7 +10,7 @@
 #   1. submodules (init missing only; never reset deviated checkouts), and the
 #      git settings that make a dotfiles push carry the submodule commits
 #   2. lndir
-#   3. toolchain (fnm/node, pnpm, rustup, PKG tools, tm)
+#   3. toolchain (fnm/node, pnpm, rustup, PKG tools, tm, dm)
 #   4. manifest: LINK + MIRROR (skipped when submodule-deps not ready)
 #   5. manifest: HOOK (cursor/claude — need jq; darwin-keymap — LaunchAgent + hidutil;
 #      darwin-appearance — LaunchAgent + swiftc; tmux-plugins — clones TPM;
