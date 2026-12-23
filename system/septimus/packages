@@ -5,6 +5,8 @@ swaybg
 swayidle
 swaylock
 wdisplays
+gpu-screen-recorder
+ffmpeg
 mako
 foot
 i3status-rust
