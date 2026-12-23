@@ -1,7 +1,0 @@
-# Laptop panel (eDP-1, sway scale 2). Picked by sway/scripts/ghostty-launch.sh
-# when a window opens on this output; everything not set here comes from the
-# normal config. Name a file after any output (swaymsg -t get_outputs) to give
-# it its own size. Same sizes as foot/outputs/eDP-1.ini.
-font-size = 15
-# foot: line-height 16.9
-adjust-cell-height = -10%

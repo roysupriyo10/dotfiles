@@ -1,14 +1,15 @@
 # Linux-specific Ghostty settings (Sway / Arch; included via os.ghostty)
 
-# Sized for the external monitor, like foot.ini; outputs/<name>.ghostty
-# overrides per output (picked at launch by sway/scripts/ghostty-launch.sh).
+# One size on every monitor, so a window moved to another keeps the right one;
+# how big it looks there is up to the monitor's sway scale. To give an output its
+# own size anyway, add outputs/<name>.ghostty (sway/scripts/ghostty-launch.sh).
 font-family = monospace
-font-size = 19.5
+font-size = 15
 
-# foot: letter-spacing -1px / line-height 30px. Ghostty adjusts relative to the
-# font's own line height (1.25em for Iosevka, 32.5px at this size).
+# foot: letter-spacing -1px / line-height 16.9 (foot/outputs/eDP-1.ini). Ghostty
+# adjusts relative to the font's own line height (1.25em for Iosevka).
 adjust-cell-width = -5%
-adjust-cell-height = -8%
+adjust-cell-height = -10%
 
 # Use native touchpad scroll speed. Mouse wheels keep the default.
 mouse-scroll-multiplier = precision:1
