@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""wdisplays that saves: arrange, Apply, close the window.
+
+The layout goes to /etc/shikane/config.toml, which every user's session on this
+machine loads, and to the dotfiles copy when this user has one.
+
+  wdisplays          open the real wdisplays; save on close if the layout changed
+  wdisplays --save   save the current layout without opening it
+
+The setup for the connected monitors is updated in place, comments included. A
+monitor that has none yet gets its own, named after its model.
+"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+CONFIG = Path(os.environ.get("SHIKANE_CONFIG", "/etc/shikane/config.toml"))
+COPY = Path.home() / f"dotfiles/system/{os.uname().nodename}/root/etc/shikane/config.toml"
+REAL = "/usr/bin/wdisplays"
+
+
+def say(text, failed=False):
+    print(text, file=sys.stderr if failed else sys.stdout)
+    if not sys.stdout.isatty():
+        subprocess.run(["notify-send", "Displays", text], check=False, stderr=subprocess.DEVNULL)
+
+
+def live_layout():
+    text = subprocess.run(["shikanectl", "export", "live"], capture_output=True, text=True).stdout
+    profiles = tomllib.loads(text).get("profile", [])
+    if not profiles or not profiles[0].get("output"):
+        raise SystemExit("shikane isn't running, so there is no layout to save")
+    return profiles[0]["output"]
+
+
+def monitor(output):
+    """(model, vendor) from a search list; None for a generic search like n%HDMI."""
+    found = dict(item.split("=", 1) for item in output["search"] if re.match(r"[mv]=", item))
+    return (found.get("m"), found.get("v")) if "m" in found else None
+
+
+def clean(outputs):
+    """Settings to write: top-left corner at 0,0 and the scale as it was typed."""
+    points = [tuple(int(n) for n in o["position"].split(",")) for o in outputs]
+    left, top = min(x for x, _ in points), min(y for _, y in points)
+    result = {}
+    for output, (x, y) in zip(outputs, points):
+        result[monitor(output)] = {
+            "mode": f'"{output["mode"]}"',
+            "position": f'"{x - left},{y - top}"',
+            "scale": str(round(output["scale"], 2)),
+            "transform": f'"{output.get("transform", "normal")}"',
+        }
+    return result
+
+
+def update(text, settings):
+    """Returns (new text, profile name)."""
+    profiles = tomllib.loads(text).get("profile", [])
+    index = next(
+        (i for i, p in enumerate(profiles)
+         if len(p["output"]) == len(settings) and {monitor(o) for o in p["output"]} == set(settings)),
+        None,
+    )
+    if index is None:
+        name = "-".join(re.sub(r"[^a-z0-9]+", "-", m.lower()).strip("-") for m, _ in settings if not m.startswith("0x"))
+        block = f'\n[[profile]]\nname = "{name or "laptop-only"}"\n'
+        for (model, vendor), values in settings.items():
+            block += f'\n[[profile.output]]\nenable = true\nsearch = ["m={model}", "v={vendor}"]\n'
+            block += "".join(f"{k} = {v}\n" for k, v in values.items() if (k, v) != ("transform", '"normal"'))
+        return text.rstrip("\n") + "\n" + block, name or "laptop-only"
+
+    lines, profile, output, todo = [], -1, -1, {}
+
+    def finish():
+        # settings the block didn't have yet, before the blank lines that end it
+        at = len(lines)
+        while at and not lines[at - 1].strip():
+            at -= 1
+        lines[at:at] = [f"{k} = {v}" for k, v in todo.items() if (k, v) != ("transform", '"normal"')]
+        todo.clear()
+
+    for line in text.splitlines():
+        if line.strip().startswith("[["):
+            finish()
+            if line.strip() == "[[profile]]":
+                profile, output = profile + 1, -1
+            else:
+                output += 1
+                if profile == index:
+                    todo.update(settings[monitor(profiles[index]["output"][output])])
+        key = line.split("=", 1)[0].strip()
+        if key in todo:
+            line = f"{key} = {todo.pop(key)}"
+        lines.append(line)
+    finish()
+    return "\n".join(lines) + "\n", profiles[index]["name"]
+
+
+def write(path, text):
+    if path.exists() and path.read_text() == text:
+        return
+    with tempfile.NamedTemporaryFile("w", suffix=".toml") as new:
+        new.write(text)
+        new.flush()
+        command = ["install", "-m", "644", new.name, str(path)]
+        if not os.access(path, os.W_OK):
+            command = ["sudo"] + ([] if sys.stdin.isatty() else ["-n"]) + command
+        subprocess.run(command, check=True)
+
+
+def save():
+    outputs = live_layout()
+    if not all(o["enable"] for o in outputs):
+        raise SystemExit("a screen is off (lid closed?), so nothing was saved")
+    if any(monitor(o) is None for o in outputs):
+        raise SystemExit("a monitor reports no model, so nothing was saved")
+    text, _ = update(CONFIG.read_text(), clean(outputs))
+    tomllib.loads(text)
+    write(CONFIG, text)
+    if COPY.exists():
+        write(COPY, text)
+    subprocess.run(["shikanectl", "reload"], check=False)
+    monitors = [m for m, _ in map(monitor, outputs) if not m.startswith("0x")]
+    say(f"Saved for all users: {' + '.join(monitors + ['laptop'])}")
+    if not COPY.exists():
+        print(f"{COPY} doesn't exist, so only {CONFIG} was updated")
+
+
+def main():
+    if sys.argv[1:] == ["--save"]:
+        save()
+        return
+    before = live_layout()
+    code = subprocess.run([REAL, *sys.argv[1:]]).returncode
+    if live_layout() != before:
+        save()
+    raise SystemExit(code)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
+        say(f"Layout not saved: {error}", failed=True)
+        raise SystemExit(1)
+    except SystemExit as error:
+        if isinstance(error.code, str):
+            say(f"Layout not saved: {error.code}", failed=True)
+            raise SystemExit(1)
+        raise

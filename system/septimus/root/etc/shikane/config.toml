@@ -1,0 +1,68 @@
+# Display setups for this machine, shared by every user. The session starts
+# `shikane -c /etc/shikane/config.toml`; a profile is used when exactly its
+# monitors are connected. To change or add one: open wdisplays, arrange, Apply and
+# close it. That saves here (see /usr/local/bin/wdisplays).
+
+[[profile]]
+name = "home"
+
+[[profile.output]]
+enable = true
+search = ["m=LG ULTRAGEAR", "v=LG Electronics"]
+mode = "2560x1440@143.991Hz"
+position = "1440,0"
+scale = 1.0
+
+[[profile.output]]
+enable = true
+search = ["m=0x4171", "v=Samsung Display Corp."]
+mode = "2880x1800@90.001Hz"
+position = "0,593"
+scale = 2.0
+
+# 59.997 Hz is the monitor's PC mode. At 60 Hz (a TV mode) the Intel driver sends
+# limited-range RGB and the colours look washed out.
+[[profile]]
+name = "office"
+
+[[profile.output]]
+enable = true
+search = ["m=LG HDR 4K", "v=LG Electronics"]
+mode = "3840x2160@59.997Hz"
+position = "1440,0"
+scale = 1.6
+
+[[profile.output]]
+enable = true
+search = ["m=0x4171", "v=Samsung Display Corp."]
+mode = "2880x1800@90.001Hz"
+position = "0,450"
+scale = 2.0
+
+# Any other monitor on HDMI: 4K
+[[profile]]
+name = "other-monitor"
+
+[[profile.output]]
+enable = true
+search = ["n%HDMI"]
+mode = "3840x2160@60Hz"
+position = "1440,0"
+scale = 1.6
+
+[[profile.output]]
+enable = true
+search = ["m=0x4171", "v=Samsung Display Corp."]
+mode = "2880x1800@90.001Hz"
+position = "0,450"
+scale = 2.0
+
+[[profile]]
+name = "laptop"
+
+[[profile.output]]
+enable = true
+search = ["m=0x4171", "v=Samsung Display Corp."]
+mode = "2880x1800@90.001Hz"
+position = "0,0"
+scale = 2.0
