@@ -1,0 +1,8 @@
+[Unit]
+Description=Notifications for windows that want attention
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/dm watch
+Restart=on-failure
+RestartSec=2

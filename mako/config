@@ -1,24 +1,42 @@
-max-history=3
-
-default-timeout=10000
-
-on-button-left=dismiss
-
-# Volume, microphone and brightness, from `dm` (desktop-manager/). One line under the top edge:
-# see-through, with the level filled in. popup_columns in dm's config is how many characters fit.
-[app-name=dm]
+# Large type on a see-through box, like the menu (desktop-manager/style/full.css).
+# A pop-up leaves by itself, whatever the app asks for, and waits in the menu's
+# Notifications. An urgent one stays. Left click opens the app, right click dismisses.
+font=IosevkaTerm Nerd Font Mono Medium 16.5
 anchor=top-center
 layer=overlay
-font=IosevkaTerm Nerd Font Mono Bold 13.5
-format=%s
-width=480
-height=32
-margin=0
-padding=4,12
+width=640
+height=240
+margin=24,0,0
+padding=18,28
 border-size=0
-background-color=#1111118c
+background-color=#111111cc
 text-color=#cccccc
+format=<b>%s</b>\n%b
+max-icon-size=48
+max-history=50
+default-timeout=5000
+ignore-timeout=1
+on-button-left=invoke-default-action
+on-button-right=dismiss
+
+[urgency=critical]
+default-timeout=0
+
+# Volume, microphone and brightness, from `dm` (desktop-manager/): one line, with the level
+# filled in. popup_columns in dm's config is how many characters fit.
+[app-name=dm]
+anchor=bottom-center
+font=IosevkaTerm Nerd Font Mono Bold 22.5
+format=%s
+height=84
+outer-margin=0,0,140
+margin=0
+padding=22,28
 progress-color=source #444444
 default-timeout=1200
 history=0
-on-button-right=dismiss
+
+# A window that wants attention, from `dm watch`. It stays: left click goes to the window.
+[app-name=dm-attention]
+default-timeout=0
+history=0
