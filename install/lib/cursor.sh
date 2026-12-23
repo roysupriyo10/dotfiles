@@ -43,6 +43,7 @@ run_hook() {
     tmux-plugins) run_hook_tmux_plugins ;;
     ssh-server) run_hook_ssh_server ;;
     ssh-client) run_hook_ssh_client ;;
+    system) run_hook_system ;;
     darwin-keymap) run_hook_darwin_keymap ;;
     darwin-appearance) run_hook_darwin_appearance ;;
     *)

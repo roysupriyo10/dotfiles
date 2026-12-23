@@ -138,6 +138,18 @@ run_hook_rpaste
         self.assertEqual(result.returncode, 1)
         self.assertIn("rpaste submodule is missing", result.stdout + result.stderr)
 
+    def test_every_hook_in_the_manifest_has_its_step(self):
+        lines = (REPO / "install/manifest").read_text().splitlines()
+        hooks = [line.split()[-1] for line in lines if "HOOK" in line.split()[:2]]
+        self.assertIn("system", hooks)
+        script = """
+source "$1/install/lib/cursor.sh"; shift
+log() { echo "$*"; }
+for hook; do eval "run_hook_${hook//-/_}() { echo ran; }"; echo "$hook: $(run_hook "$hook" 2>&1)"; done
+"""
+        result = subprocess.run(["bash", "-c", script, "test", str(REPO), *hooks], capture_output=True, text=True)
+        self.assertEqual(result.stdout.splitlines(), [f"{hook}: ran" for hook in hooks], result.stderr)
+
     def test_a_failed_hook_does_not_stop_the_others(self):
         script = """
 INSTALL_DIR=$2
