@@ -12,6 +12,14 @@ MODE="${1:-area-file}"
 SLURP_FMT='%x,%y %wx%h'
 
 mkdir -p "$SCREENSHOTS"
+file="$SCREENSHOTS/$(date +%d-%m-%y_%H-%M-%S).png"
+
+# The saved picture in the corner for a moment, to drag into a window or to open.
+preview() {
+    local dm="$HOME/.local/bin/dm"
+    [[ -x "$dm" ]] || return 0
+    exec "$dm" preview "$file"
+}
 
 read_slurp_area() {
     local area
@@ -23,14 +31,16 @@ read_slurp_area() {
 case "$MODE" in
     area-file)
         area="$(read_slurp_area)" || exit 0
-        grim -g "$area" "$SCREENSHOTS/$(date +%d-%m-%y_%H-%M-%S).png"
+        grim -g "$area" "$file"
+        preview
         ;;
     area-clipboard)
         area="$(read_slurp_area)" || exit 0
         grim -g "$area" - | wl-copy
         ;;
     full-file)
-        grim "$SCREENSHOTS/$(date +%d-%m-%y_%H-%M-%S).png"
+        grim "$file"
+        preview
         ;;
     full-clipboard)
         grim - | wl-copy
