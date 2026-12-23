@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Open files in nvim in a new Ghostty window. The default app for text files
+# (applications/nvim-terminal.desktop), so it's what a clicked file link runs:
+# nvim's own desktop entry needs a terminal, which xdg-open doesn't start.
+exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/scripts/ghostty-launch.sh" -e nvim -- "$@"
