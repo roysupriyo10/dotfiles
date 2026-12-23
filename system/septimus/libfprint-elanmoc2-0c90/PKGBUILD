@@ -1,0 +1,47 @@
+# libfprint with the unmerged elanmoc2 driver, for this laptop's fingerprint reader (ELAN 04f3:0c90).
+# Arch's recipe plus three patches:
+#   0001  the driver, by Davide Depau: gitlab.freedesktop.org/Depau/libfprint, elanmoc2-working
+#         at 3d489ebe (libfprint merge request 330)
+#   0002  this reader, by adammoyle1: libfprint issue 941
+#   0003  fixes from reading the code: a use after free while enrolling, a command sent twice, the
+#         answer to an abort taken for the next one, a second touch that never counted. The sensor
+#         is never wiped: fprintd would do that before the first enrollment, and erase the
+#         fingers of Windows Hello.
+# Drop this for the official libfprint once https://fprint.freedesktop.org/supported-devices.html
+# lists 04f3:0c90. Build: ./build.sh
+pkgname=libfprint-elanmoc2-0c90
+pkgver=1.94.100
+pkgrel=1
+pkgdesc="Library for fingerprint readers, with the elanmoc2 driver for ELAN 04f3:0c90"
+url="https://fprint.freedesktop.org/"
+arch=(x86_64)
+license=(LGPL-2.1-or-later)
+depends=(libgcc glib2 glibc libgudev libgusb openssl pixman)
+makedepends=(git glib2-devel gobject-introspection meson systemd)
+provides=("libfprint=$pkgver" libfprint-2.so)
+conflicts=(libfprint)
+source=("git+https://gitlab.freedesktop.org/libfprint/libfprint.git?signed#tag=v$pkgver"
+        0001-elanmoc2-driver.patch
+        0002-support-04f3-0c90.patch
+        0003-fix-bugs-and-never-wipe.patch)
+b2sums=('56cbe62a6d4b98d1de90f45bae8de605418802d1b4d8d5dc55a8557a65045b115df51daf8385decdebd8aea79c86103467d5a327cbd461030d450f0e15466d08'
+        'debed812d8f41818fd662d17faf1c484e2a5239bb1622411a7b6ea486f1e6bfcdf7ed4f7819777dcd3912385212d3983dbaf054aafee407401ba38d95bbd4937'
+        'afe94b2d57470bf1ba6e69765fed84034bbf82101d707d6bda69f1653dccbdb2b71f7188099bb59b8d256c6d2be5bcd5c5f4f2b4b1de4bb87270f615d4929532'
+        '35d3ae8376ac43d916d7992065cef48e68ec16722698716b39cdddb28b3d6c5c6a6d1240f81cc74e5ffd9f803344c7673ae0c292a405791fa7500605972e0da7')
+validpgpkeys=(D4C501DA48EB797A081750939449C2F50996635F) # Marco Trevisan (Treviño)
+
+prepare() {
+  cd libfprint
+  git apply "$srcdir"/000?-*.patch
+}
+
+build() {
+  # Only this reader's driver: less code in a daemon that runs as root.
+  arch-meson libfprint build -D drivers=elanmoc2 -D doc=false \
+    -D gtk-examples=false -D installed-tests=false
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+}

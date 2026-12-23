@@ -1,0 +1,80 @@
+diff --git a/libfprint/drivers/elanmoc2/elanmoc2.c b/libfprint/drivers/elanmoc2/elanmoc2.c
+index ee42219f..d074c202 100644
+--- a/libfprint/drivers/elanmoc2/elanmoc2.c
++++ b/libfprint/drivers/elanmoc2/elanmoc2.c
+@@ -121,7 +121,12 @@ elanmoc2_cmd_transceive (FpDevice *device, FpiSsm *ssm, const struct elanmoc2_cm
+ 
+   transfer_in->short_is_error = TRUE;
+ 
+-  fpi_usb_transfer_fill_bulk (transfer_in, cmd->ep_in, cmd->in_len);
++  int in_len = cmd->in_len;
++
++  if (self->dev_type == ELANMOC2_DEV_0C90 && cmd == &cmd_finger_info)
++    in_len = ELANMOC2_FINGER_INFO_IN_LEN_0C90;
++
++  fpi_usb_transfer_fill_bulk (transfer_in, cmd->ep_in, in_len);
+   fpi_usb_transfer_submit (transfer_in,
+                            ELANMOC2_USB_RECV_TIMEOUT,
+                            cmd->cancellable ? fpi_device_get_cancellable (device) : NULL,
+@@ -262,6 +267,15 @@ elanmoc2_cancel (FpDevice *device)
+     }
+ }
+ 
++static void
++elanmoc2_probe (FpDevice *device)
++{
++  if (fpi_device_get_driver_data (device) == ELANMOC2_DEV_0C90)
++    fpi_device_update_features (device, FP_DEVICE_FEATURE_STORAGE_LIST, 0);
++
++  fpi_device_probe_complete (device, NULL, NULL, NULL);
++}
++
+ static void
+ elanmoc2_open (FpDevice *device)
+ {
+@@ -632,6 +646,16 @@ elanmoc2_list (FpDevice *device)
+ {
+   FpiDeviceElanMoC2 *self = FPI_DEVICE_ELANMOC2 (device);
+ 
++  if (self->dev_type == ELANMOC2_DEV_0C90)
++    {
++      // The sensor only reports a print's user ID right after identifying it, so it can't list its storage.
++      // Report an error rather than an empty list, so callers never treat their prints as gone.
++      fpi_device_list_complete (device, NULL,
++                                fpi_device_error_new_msg (FP_DEVICE_ERROR_NOT_SUPPORTED,
++                                                          "This sensor can't list its stored prints"));
++      return;
++    }
++
+   fp_info ("[elanmoc2] New list operation");
+   self->ssm = fpi_ssm_new (device, elanmoc2_list_run_state, LIST_NUM_STATES);
+   self->list_result = g_ptr_array_new_with_free_func (g_object_unref);
+@@ -1088,6 +1112,7 @@ fpi_device_elanmoc2_class_init (FpiDeviceElanMoC2Class *klass)
+   dev_class->nr_enroll_stages = ELANMOC2_ENROLL_TIMES;
+   dev_class->temp_hot_seconds = -1;
+ 
++  dev_class->probe = elanmoc2_probe;
+   dev_class->open = elanmoc2_open;
+   dev_class->close = elanmoc2_close;
+   dev_class->identify = elanmoc2_identify_verify;
+diff --git a/libfprint/drivers/elanmoc2/elanmoc2.h b/libfprint/drivers/elanmoc2/elanmoc2.h
+index 8ec18513..5e595133 100644
+--- a/libfprint/drivers/elanmoc2/elanmoc2.h
++++ b/libfprint/drivers/elanmoc2/elanmoc2.h
+@@ -62,6 +62,9 @@
+ #define ELANMOC2_ALL_DEV 0
+ #define ELANMOC2_DEV_0C4C (1 << 0)
+ #define ELANMOC2_DEV_0C5E (2 << 0)
++// 0C90: finger info answers only once, right after a successful identify, and its reply is 70 bytes
++#define ELANMOC2_DEV_0C90 (1 << 2)
++#define ELANMOC2_FINGER_INFO_IN_LEN_0C90 70
+ 
+ // Subtract the 2-byte header
+ #define ELANMOC2_USER_ID_MAX_LEN (cmd_finger_info.in_len - 2)
+@@ -211,5 +214,6 @@ static const FpIdEntry elanmoc2_id_table[] = {
+   {.vid = ELANMOC2_VEND_ID, .pid = 0x0c00, .driver_data = ELANMOC2_ALL_DEV},
+   {.vid = ELANMOC2_VEND_ID, .pid = 0x0c4c, .driver_data = ELANMOC2_ALL_DEV},
+   {.vid = ELANMOC2_VEND_ID, .pid = 0x0c5e, .driver_data = ELANMOC2_DEV_0C5E},
++  {.vid = ELANMOC2_VEND_ID, .pid = 0x0c90, .driver_data = ELANMOC2_DEV_0C90},
+   {.vid = 0, .pid = 0, .driver_data = ELANMOC2_DEV_0C4C}
+ };
