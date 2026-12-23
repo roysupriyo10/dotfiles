@@ -7,6 +7,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Sway is too busy to pass keys on for a moment while it reloads, and an app counts a tapped key
+# again until it hears that it was let go. The reload itself sets the rate from the config again.
+swaymsg 'input type:keyboard repeat_rate 0' >/dev/null
+
 # Reload static config (backgrounds, keybindings, ...).
 swaymsg reload >/dev/null
 

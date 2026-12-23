@@ -105,7 +105,7 @@ recover_outputs() {
 lock_session() {
     local i
     pgrep -x swaylock >/dev/null && return 0
-    swaymsg exec "swaylock -f -c 000000" >/dev/null
+    swaymsg exec "$HOME/.local/bin/dm lock || swaylock -f -c 000000" >/dev/null
     for i in {1..20}; do
         pgrep -x swaylock >/dev/null && return 0
         sleep 0.1
