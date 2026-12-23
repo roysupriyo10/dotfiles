@@ -1,0 +1,2 @@
+# Keychron K8 Max (wired): let the logged-in user configure it with VIA
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3434", ATTRS{idProduct}=="0a80", MODE="0660", TAG+="uaccess"

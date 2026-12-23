@@ -1,0 +1,11 @@
+#!/bin/sh
+# Keep the Intel HDMI audio codec awake across a hibernate resume only: i915 and
+# snd_hda_codec_hdmi can deadlock in hdmi_present_sense if it is autosuspended then.
+# Outside of that it stays on "auto", because "on" blocks the deepest CPU idle state.
+case "$2" in hibernate|suspend-then-hibernate|hybrid-sleep) ;; *) exit 0 ;; esac
+c=/sys/bus/hdaudio/devices/ehdaudio0D2/power/control
+[ -w "$c" ] || exit 0
+case "$1" in
+  pre)  echo on > "$c" ;;
+  post) systemd-run --quiet --on-active=60 /bin/sh -c "echo auto > $c" ;;
+esac

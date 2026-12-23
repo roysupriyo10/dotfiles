@@ -1,0 +1,17 @@
+#!/bin/sh
+# Let a paired Bluetooth keyboard or mouse wake the laptop, like a Mac does:
+# lid open, or lid closed with an external display. Lid closed on its own
+# (in the bag) the adapter must not wake it.
+[ "$1" = pre ] || exit 0
+wake=$(readlink -f /sys/class/bluetooth/hci0/device/..)/power/wakeup
+[ -w "$wake" ] || exit 0
+state=enabled
+if grep -q closed /proc/acpi/button/lid/*/state; then
+  state=disabled
+  for c in /sys/class/drm/card*-*; do
+    case "$c" in *-eDP-*) continue ;; esac
+    [ "$(cat "$c/status")" = connected ] && state=enabled
+  done
+fi
+echo "$state" > "$wake"
+echo "Bluetooth wake: $state"

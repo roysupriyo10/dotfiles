@@ -16,7 +16,8 @@
 #      darwin-appearance — LaunchAgent + swiftc; tmux-plugins — clones TPM;
 #      gopass — the git pull setting its store needs;
 #      git — global core.hooksPath for the shared commit-msg hook;
-#      ssh-server — sshd/sysctl drop-ins, needs sudo; ssh-client — ~/.ssh include)
+#      ssh-server — sshd/sysctl drop-ins, needs sudo; ssh-client — ~/.ssh include;
+#      system — root-owned config from system/<hostname>/, needs sudo)
 #
 # Flags:
 #   --migrate-tm   run `tm migrate` after building tm
@@ -79,6 +80,8 @@ SYNC=1
 . "$INSTALL_DIR/lib/tmux-plugins.sh"
 # shellcheck source=lib/ssh.sh
 . "$INSTALL_DIR/lib/ssh.sh"
+# shellcheck source=lib/system.sh
+. "$INSTALL_DIR/lib/system.sh"
 # shellcheck source=lib/manifest.sh
 . "$INSTALL_DIR/lib/manifest.sh"
 # shellcheck source=lib/check.sh

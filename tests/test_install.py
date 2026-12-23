@@ -271,6 +271,67 @@ class CheckTests(unittest.TestCase):
             self.assertFalse((root / "home/missing").exists())
 
 
+class SystemConfigTests(unittest.TestCase):
+    """The `system` step: root-owned files from system/<hostname>/, here copied into a directory."""
+
+    def run_step(self, root, call, host="box"):
+        script = (
+            'INSTALL_DIR=$1/install; DOTFILES=$2/dotfiles; OS=Linux; SYSTEM_ROOT=$2/target; SYSTEM_HOST=$3; '
+            'log() { echo "$*"; }; for f in common parse pkg check system; do source "$INSTALL_DIR/lib/$f.sh"; done; '
+            + call
+        )
+        return subprocess.run(
+            ["bash", "-c", script, "test", str(REPO), str(root), host], capture_output=True, text=True
+        )
+
+    def make(self, root):
+        source = root / "dotfiles/system/box/root"
+        (source / "etc/tlp.d").mkdir(parents=True)
+        (source / "usr/lib/hooks").mkdir(parents=True)
+        (source / "etc/tlp.d/10.conf").write_text("A=1\n")
+        (source / "usr/lib/hooks/nap").write_text("#!/bin/sh\n")
+        (source / "usr/lib/hooks/nap").chmod(0o755)
+        (root / "target").mkdir()
+
+    def test_files_are_installed_once_and_repaired_when_they_differ(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            self.make(root)
+            first = self.run_step(root, "run_hook_system")
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual((root / "target/etc/tlp.d/10.conf").read_text(), "A=1\n")
+            self.assertEqual((root / "target/usr/lib/hooks/nap").stat().st_mode & 0o777, 0o755)
+            self.assertEqual((root / "target/etc/tlp.d/10.conf").stat().st_mode & 0o777, 0o644)
+            self.assertNotIn("installing", self.run_step(root, "run_hook_system").stdout)
+            (root / "target/etc/tlp.d/10.conf").write_text("A=2\n")
+            (root / "target/usr/lib/hooks/nap").chmod(0o644)
+            again = self.run_step(root, "run_hook_system").stdout
+            self.assertIn("installing /etc/tlp.d/10.conf", again)
+            self.assertIn("installing /usr/lib/hooks/nap", again)
+            self.assertEqual((root / "target/etc/tlp.d/10.conf").read_text(), "A=1\n")
+
+    def test_check_reports_a_changed_file_and_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            self.make(root)
+            self.run_step(root, "run_hook_system")
+            (root / "target/etc/tlp.d/10.conf").write_text("A=2\n")
+            result = self.run_step(root, 'check_hook_system; echo "problems=$CHECK_PROBLEMS"')
+            self.assertIn("MISSING  /etc/tlp.d/10.conf", result.stderr)
+            self.assertIn("ok       /usr/lib/hooks/nap", result.stdout)
+            self.assertIn("problems=1", result.stdout)
+            self.assertEqual((root / "target/etc/tlp.d/10.conf").read_text(), "A=2\n")
+
+    def test_a_machine_without_a_folder_is_skipped(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            self.make(root)
+            result = self.run_step(root, "run_hook_system; echo rc=$?; check_hook_system", host="other")
+            self.assertIn("rc=0", result.stdout)
+            self.assertIn("no system config for this machine", result.stdout)
+            self.assertEqual(list((root / "target").iterdir()), [])
+
+
 class SubmoduleTrackingTests(unittest.TestCase):
     """A dotfiles commit and the submodule commits it points at travel together."""
 

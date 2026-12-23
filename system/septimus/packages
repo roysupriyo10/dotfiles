@@ -1,0 +1,39 @@
+# What the config in this repo runs. Apps are not listed here.
+# desktop
+sway
+swaybg
+swayidle
+swaylock
+shikane
+wdisplays
+mako
+foot
+i3status-rust
+wmenu
+wofi
+dex
+grim
+slurp
+wl-clipboard
+imv
+xdg-desktop-portal-wlr
+# sound, brightness, media keys
+pipewire
+pipewire-pulse
+wireplumber
+pamixer
+playerctl
+brightnessctl
+ddcutil
+# network and Bluetooth
+networkmanager
+wireless_tools
+bluez
+bluez-utils
+# power
+tlp
+upower
+zram-generator
+# displays: the wdisplays wrapper
+python
+libnotify

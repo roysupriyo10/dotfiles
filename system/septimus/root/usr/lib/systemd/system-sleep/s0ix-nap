@@ -1,0 +1,10 @@
+#!/bin/sh
+# Micron 2450 + i9-13900H: the first standby after being awake for a while never
+# reaches S0ix (the package sits in C3 and the laptop runs hot). A standby entered
+# right after a resume does, and holds it. So take one short nap before the real one.
+# Measured 2026-12-23: 0 s of S0ix without the nap, 139 of 150 s with it.
+[ "$1" = pre ] || exit 0
+case "${SYSTEMD_SLEEP_ACTION:-$2}" in suspend) ;; *) exit 0 ;; esac
+grep -q "\[s2idle\]" /sys/power/mem_sleep || exit 0
+rtcwake -m no -s 5 >/dev/null 2>&1 && echo freeze > /sys/power/state
+exit 0

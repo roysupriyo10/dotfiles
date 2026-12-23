@@ -1,0 +1,2 @@
+# Rainy 75 (wired): let the logged-in user configure it with VIA
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="5055", MODE="0660", TAG+="uaccess"

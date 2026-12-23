@@ -1,0 +1,7 @@
+enable NetworkManager.service
+enable systemd-resolved.service
+enable bluetooth.service
+enable tlp.service
+# TLP restores the radio state itself
+mask systemd-rfkill.service
+mask systemd-rfkill.socket

@@ -48,4 +48,5 @@ HOOK gopass
 HOOK git
 HOOK tmux-plugins
 HOOK ssh-server
+LINUX HOOK system
 HOOK ssh-client
