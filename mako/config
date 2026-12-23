@@ -39,4 +39,3 @@ history=0
 # A window that wants attention, from `dm watch`. It stays: left click goes to the window.
 [app-name=dm-attention]
 default-timeout=0
-history=0
