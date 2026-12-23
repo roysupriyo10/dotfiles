@@ -1,4 +1,4 @@
-# Large type on a see-through box, like the menu (desktop-manager/style/full.css).
+# Large type on a see-through box, like the menu (desktop-manager/src/paint.rs).
 # A pop-up leaves by itself, whatever the app asks for, and waits in the menu's
 # Notifications. An urgent one stays. Left click opens the app, right click dismisses.
 font=IosevkaTerm Nerd Font Mono Medium 16.5
