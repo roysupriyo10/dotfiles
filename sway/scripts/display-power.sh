@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Turn laptop/external panels off while keeping the system fully awake (OLED-safe).
-# While docked (dock-state.sh) the laptop panel is never turned on: "on" and
-# "toggle" act on external displays only, and the dock policy runs after them.
+# "off" is `dm dark` in the graphical session: it locks, and lights the same
+# displays again at the first key or touch.
+# While docked (dock-state.sh) the laptop panel is never turned on: "on" acts on
+# external displays only, and the dock policy runs after it.
 
 set -euo pipefail
 
@@ -15,12 +17,10 @@ APPLY_MONITORS="${APPLY_MONITORS:-$SCRIPT_DIR/apply-monitors.sh}"
 
 usage() {
     cat <<'EOF'
-Usage: display-power.sh <on|off|toggle|status> [--recover]
+Usage: display-power.sh <on|off> [--recover]
 
   on         Power displays on (external ones only while docked)
-  off        Lock, then power displays off (system stays awake)
-  toggle     Flip current state
-  status     Print on, off, or unknown
+  off        Lock, then power displays off until a key or a touch
   --recover  Retry enable/mode/power (for after-resume / stuck outputs)
 
 Works over SSH; finds the graphical session's Sway socket automatically.
@@ -47,20 +47,6 @@ any_active() {
     swaymsg -t get_outputs | jq -e --arg l "$held" '
         [.[] | select(.name != $l)] as $o
         | (($o | length) == 0 and $l != "") or any($o[]; .active == true)' >/dev/null
-}
-
-display_power_status() {
-    ensure_sway
-    local held
-    held=$(panel_held_off)
-    # Prefer .power over .dpms: after a failed resume every output can be
-    # inactive with power=false, which should count as off (so toggle turns on).
-    swaymsg -t get_outputs | jq -r --arg l "$held" '
-        [.[] | select(.name != $l)] as $o
-        | if ($o | length) == 0 then (if $l == "" then "unknown" else "off" end)
-          elif any($o[]; .power == true) then "on"
-          else "off"
-          end'
 }
 
 # Run an output command on every display except a panel held off while docked.
@@ -101,18 +87,6 @@ recover_outputs() {
     return 1
 }
 
-# Lock before the displays go dark. Started through Sway so it also works over SSH.
-lock_session() {
-    local i
-    pgrep -x swaylock >/dev/null && return 0
-    swaymsg exec "$HOME/.local/bin/dm lock || swaylock -f -c 000000" >/dev/null
-    for i in {1..20}; do
-        pgrep -x swaylock >/dev/null && return 0
-        sleep 0.1
-    done
-    log "swaylock did not start; displays off without a lock" >&2
-}
-
 set_display_power() {
     local state=$1
     local recover=${2:-0}
@@ -125,8 +99,7 @@ set_display_power() {
     fi
 
     if [[ "$state" == "off" ]]; then
-        lock_session
-        swaymsg "output * power off" >/dev/null
+        swaymsg exec "$HOME/.local/bin/dm dark" >/dev/null
         log "display power off"
         return 0
     fi
@@ -153,7 +126,7 @@ main() {
     for arg in "$@"; do
         case "$arg" in
             --recover) recover=1 ;;
-            on|off|toggle|status|-h|--help|help) cmd=$arg ;;
+            on|off|-h|--help|help) cmd=$arg ;;
             *)
                 usage >&2
                 exit 1
@@ -167,15 +140,6 @@ main() {
             ;;
         off)
             set_display_power off
-            ;;
-        toggle)
-            case "$(display_power_status)" in
-                on) set_display_power off ;;
-                *) set_display_power on 1 ;;
-            esac
-            ;;
-        status)
-            display_power_status
             ;;
         -h|--help|help)
             usage

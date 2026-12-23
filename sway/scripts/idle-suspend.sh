@@ -5,7 +5,8 @@
 #           the kernel turns the panel off, so nothing else touches the outputs.
 #           keep-awake holds a command (an agent run, a build): lock, turn the
 #           displays off, and suspend once the last hold ends.
-#   cancel  back at the machine: stop that wait and turn the displays on
+#   cancel  back at the machine: stop that wait. The displays are on by then:
+#           what turned them off lights them at the first key or touch.
 #
 # Only machines with a battery ever suspend from idle.
 
@@ -31,8 +32,8 @@ has_battery() {
 }
 
 # A display that can't be reached must not stop the machine from sleeping.
-displays() {
-    "$DISPLAY_POWER" "$1" || echo "idle-suspend: displays $1 failed" >&2
+displays_off() {
+    "$DISPLAY_POWER" off || echo "idle-suspend: turning the displays off failed" >&2
 }
 
 suspend() {
@@ -59,12 +60,12 @@ wait_for_holds() {
 }
 
 start() {
-    has_battery || { displays off; return 0; }
+    has_battery || { displays_off; return 0; }
     if [[ -z "$(awake_labels)" ]]; then
         suspend
         return 0
     fi
-    displays off
+    displays_off
     waiter_pid >/dev/null && return 0
     mkdir -p "$AWAKE_DIR"
     # In the background: swayidle -w blocks until this script returns, and it
@@ -78,7 +79,6 @@ cancel() {
         kill "$pid" 2>/dev/null || true
     fi
     rm -f "$WAITER"
-    displays on
 }
 
 case "${1:-}" in

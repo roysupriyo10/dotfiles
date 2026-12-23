@@ -119,7 +119,7 @@ class KeepAwakeTests(unittest.TestCase):
         held.wait()
         time.sleep(1)
         self.assertFalse(self.suspended.exists())
-        self.assertEqual(self.displays.read_text(), "off\non\n")
+        self.assertEqual(self.displays.read_text(), "off\n")
 
     def test_a_display_that_fails_does_not_stop_the_sleep(self):
         self.supplies(mains=False, battery=True)
