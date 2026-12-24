@@ -1,10 +1,22 @@
 #!/bin/sh
 # Notes how much of each standby was deep (S0ix), since some of them are not and nothing else
-# says so: journalctl -t sleep-depth
+# says so: journalctl -t sleep-depth. For those the kernel adds what held it up, in its own log.
 [ "${SYSTEMD_SLEEP_ACTION:-$2}" = suspend ] && [ -r /sys/power/suspend_stats/total_hw_sleep ] || exit 0
 seen=/run/sleep-depth
+states=/sys/kernel/debug/pmc_core/package_cstate_show
 now="$(date +%s) $(cat /sys/power/suspend_stats/total_hw_sleep) $(cat /sys/class/power_supply/BAT*/capacity)"
-[ "$1" = pre ] && { echo "$now" >"$seen"; exit 0; }
-read -r began deep level <"$seen" || exit 0
-set -- $now
-logger -t sleep-depth "asleep $(($1 - began)) s, deep $((($2 - deep) / 1000000)) s, battery $level% to $3%, reader $(systemctl is-active fprintd)"
+now="$now $(awk '{printf "%s ", $NF}' $states)"
+if [ "$1" = pre ]; then
+  echo Y >/sys/module/intel_pmc_core/parameters/warn_on_s0ix_failures
+  echo "$now" >"$seen"
+  exit 0
+fi
+[ -r "$seen" ] || exit 0
+{ cat "$seen"; echo "$now"; awk '{printf "%s ", $(NF-2)}' $states; echo; } | awk '
+  NR == 1 { split($0, a) }
+  NR == 2 { split($0, b) }
+  NR == 3 {
+    printf "asleep %d s, deep %d s, battery %d%% to %d%%, processor in", b[1] - a[1], (b[2] - a[2]) / 1e6, a[3], b[3]
+    for (i = 1; i <= NF; i++) if (b[i + 3] - a[i + 3] > 1e6) printf " %s %d s", $i, (b[i + 3] - a[i + 3]) / 1e6
+    print ""
+  }' | logger -t sleep-depth
