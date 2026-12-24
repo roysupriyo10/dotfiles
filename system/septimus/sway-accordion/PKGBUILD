@@ -1,0 +1,60 @@
+# Sway with AeroSpace's accordion: accordion_padding in accordion.conf.
+# Arch's recipe (sway 1:1.12-4) plus accordion.patch. The setting comes with the package, so the
+# config in this repo works with Arch's sway too: `sudo pacman -S sway` goes back to it.
+# For a new Sway: set pkgver, _arch and the wlroots version to Arch's, then ./build.sh
+pkgname=sway-accordion
+pkgver=1.12
+_arch=4
+pkgrel=1
+epoch=1
+pkgdesc="Tiling Wayland compositor, with tabbed windows laid out as an accordion"
+arch=(x86_64)
+url="https://swaywm.org/"
+license=(MIT)
+depends=(cairo gdk-pixbuf2 libevdev.so libinput libjson-c.so libpixman-1.so libudev.so
+         libwayland-server.so libxcb libxkbcommon.so pango pcre2 ttf-font wlroots0.20 xcb-util-wm)
+makedepends=(git meson ninja scdoc wayland-protocols)
+optdepends=('polkit: System privilege control. Required if not using seatd service'
+            'swaybg: Wallpaper tool for sway'
+            'swayidle: Idle management daemon'
+            'swaylock: Screen locker'
+            'xorg-xwayland: X11 support'
+            'xdg-desktop-portal-gtk: Default xdg-desktop-portal for file picking'
+            'xdg-desktop-portal-wlr: xdg-desktop-portal backend')
+provides=("sway=$epoch:$pkgver" wayland-compositor)
+conflicts=(sway)
+backup=(etc/sway/config etc/sway/config.d/50-systemd-user.conf etc/sway/config.d/accordion.conf)
+install=sway-accordion.install
+_recipe="https://gitlab.archlinux.org/archlinux/packaging/packages/sway/-/raw/1-$pkgver-$_arch"
+source=("git+https://github.com/swaywm/sway.git#tag=$pkgver?signed"
+        "$_recipe/50-systemd-user.conf"
+        "$_recipe/sway-portals.conf"
+        "$_recipe/remove_git_version_format.patch"
+        accordion.patch
+        accordion.conf)
+sha512sums=('03a71801d2345d98e8b7618356a8fb1259b7f5a3d98b22d4d97d7b5a8724e696a0596b311e4792772618296baa8e95cd6db5d4650b61fc3fb6d07e59e5ebbb57'
+            'd5f9aadbb4bbef067c31d4c8c14dad220eb6f3e559e9157e20e1e3d47faf2f77b9a15e52519c3ffc53dc8a5202cb28757b81a4b3b0cc5dd50a4ddc49e03fe06e'
+            '4f9576b7218aef8152eb60e646985e96b13540b7a4fd34ba68fdc490199cf7a7b46bbee85587e41bffe81fc730222cf408d5712e6251edc85a0a0b0408c1a2df'
+            'c3a450d3411b5ec6d4bcb485744213a49ee95698d3237804a7bf93258e091753de4666a2245ffe74129151749ec296be4d7741814380133b673f3fd2ec71932b'
+            'c0d42af40c02a3647ba7653da1c3d17491ddb7784d9dc38ef237408ff29478657037276bac868d777712aa832a9ae307cf1c8646c033f1ab4083c8dced875a84'
+            '0484cb0c18821794a7223f17611c715c9ec9b773d51885d21cc735121687f7c630d1541c52540af95f7be41a9b7feee5d0dfdff4f9a2832e2545b7f43318a0ea')
+validpgpkeys=(34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48  # Simon Ser
+              9DDA3B9FA5D58DD5392C78E652CB6609B22DA89A) # Drew DeVault
+
+prepare() {
+  cd sway
+  patch -Np1 -i "$srcdir/remove_git_version_format.patch"
+  patch -Np1 -i "$srcdir/accordion.patch"
+}
+
+build() {
+  arch-meson sway build -D sd-bus-provider=libsystemd -D werror=false -D b_ndebug=true
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  install -Dm644 sway/LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 50-systemd-user.conf accordion.conf -t "$pkgdir/etc/sway/config.d/"
+  install -Dm644 sway-portals.conf -t "$pkgdir/usr/share/xdg-desktop-portal/"
+}

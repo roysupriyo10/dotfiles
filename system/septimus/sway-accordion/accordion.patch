@@ -1,0 +1,407 @@
+diff --git a/include/sway/commands.h b/include/sway/commands.h
+index 389c382..752df4c 100644
+--- a/include/sway/commands.h
++++ b/include/sway/commands.h
+@@ -104,6 +104,7 @@ struct sway_container *container_find_resize_parent(struct sway_container *con,
+ sway_cmd cmd_exec_validate;
+ sway_cmd cmd_exec_process;
+ 
++sway_cmd cmd_accordion_padding;
+ sway_cmd cmd_allow_tearing;
+ sway_cmd cmd_assign;
+ sway_cmd cmd_bar;
+diff --git a/include/sway/config.h b/include/sway/config.h
+index 16b822f..37eeb56 100644
+--- a/include/sway/config.h
++++ b/include/sway/config.h
+@@ -569,6 +569,7 @@ struct sway_config {
+ 	enum edge_border_types hide_edge_borders;
+ 	enum edge_border_smart_types hide_edge_borders_smart;
+ 	bool hide_lone_tab;
++	int accordion_padding;
+ 
+ 	// border colors
+ 	struct {
+diff --git a/include/sway/tree/container.h b/include/sway/tree/container.h
+index d878054..38d06d7 100644
+--- a/include/sway/tree/container.h
++++ b/include/sway/tree/container.h
+@@ -285,6 +285,13 @@ list_t *container_get_siblings(struct sway_container *container);
+ 
+ int container_sibling_index(struct sway_container *child);
+ 
++/**
++ * Whether the children of this layout lie over each other without tabs or titles, and the ones
++ * beside the active child show at its sides (accordion_padding). For everything else, those are as
++ * hidden as inactive tabs.
++ */
++bool layout_is_accordion(enum sway_container_layout layout);
++
+ void container_handle_fullscreen_reparent(struct sway_container *con);
+ 
+ void container_add_child(struct sway_container *parent,
+diff --git a/sway/commands.c b/sway/commands.c
+index c2c12ee..05590e6 100644
+--- a/sway/commands.c
++++ b/sway/commands.c
+@@ -42,6 +42,7 @@ struct cmd_results *checkarg(int argc, const char *name, enum expected_args type
+ 
+ /* Keep alphabetized */
+ static const struct cmd_handler handlers[] = {
++	{ "accordion_padding", cmd_accordion_padding },
+ 	{ "assign", cmd_assign },
+ 	{ "bar", cmd_bar },
+ 	{ "bindcode", cmd_bindcode },
+diff --git a/sway/commands/accordion_padding.c b/sway/commands/accordion_padding.c
+new file mode 100644
+index 0000000..0661de0
+--- /dev/null
++++ b/sway/commands/accordion_padding.c
+@@ -0,0 +1,21 @@
++#include <stdlib.h>
++#include "sway/commands.h"
++#include "sway/config.h"
++#include "sway/tree/arrange.h"
++#include "log.h"
++
++struct cmd_results *cmd_accordion_padding(int argc, char **argv) {
++	struct cmd_results *error = checkarg(argc, "accordion_padding", EXPECTED_EQUAL_TO, 1);
++	if (error) {
++		return error;
++	}
++
++	char *inv;
++	long padding = strtol(argv[0], &inv, 10);
++	if (*inv != '\0' || padding < 0 || padding > 1000) {
++		return cmd_results_new(CMD_INVALID, "Expected 'accordion_padding <px>'");
++	}
++	config->accordion_padding = padding;
++	arrange_root();
++	return cmd_results_new(CMD_SUCCESS, NULL);
++}
+diff --git a/sway/config.c b/sway/config.c
+index d579022..722c747 100644
+--- a/sway/config.c
++++ b/sway/config.c
+@@ -307,6 +307,7 @@ static void config_defaults(struct sway_config *config) {
+ 	config->hide_edge_borders = E_NONE;
+ 	config->hide_edge_borders_smart = ESMART_OFF;
+ 	config->hide_lone_tab = false;
++	config->accordion_padding = 0;
+ 
+ 	config->has_focused_tab_title = false;
+ 
+diff --git a/sway/desktop/transaction.c b/sway/desktop/transaction.c
+index 082fe20..40c06e4 100644
+--- a/sway/desktop/transaction.c
++++ b/sway/desktop/transaction.c
+@@ -1,4 +1,5 @@
+ #include <stdbool.h>
++#include <math.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
+@@ -291,7 +292,32 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
+ 		int width, int height, int gaps) {
+ 	int title_bar_height = container_titlebar_height();
+ 
+-	if (layout == L_TABBED) {
++	if (layout_is_accordion(layout)) {
++		// The first child starts where the parent does.
++		struct sway_container *first = children->length ? children->items[0] : NULL;
++		int front = fmax(0, list_find(children, active));
++		for (int i = 0; i < children->length; i++) {
++			struct sway_container *child = children->items[i];
++			int cwidth = child->current.width, cheight = child->current.height;
++			bool shown = abs(i - front) <= 1 && cwidth > 0 && cheight > 0;
++
++			arrange_title_bar(child, 0, 0, 0, 0);
++			wlr_scene_node_set_enabled(&child->border.tree->node, shown);
++			wlr_scene_node_set_enabled(&child->scene_tree->node, true);
++			wlr_scene_node_set_position(&child->scene_tree->node,
++				child->current.x - first->current.x, child->current.y - first->current.y);
++			wlr_scene_node_reparent(&child->scene_tree->node, content);
++			if (shown) {
++				arrange_container(child, cwidth, cheight, true, 0);
++			} else {
++				disable_container(child);
++			}
++		}
++		if (first) {
++			struct sway_container *child = children->items[front];
++			wlr_scene_node_raise_to_top(&child->scene_tree->node);
++		}
++	} else if (layout == L_TABBED) {
+ 		struct sway_container *first = children->length == 1 ?
+ 			((struct sway_container *)children->items[0]) : NULL;
+ 		if (config->hide_lone_tab && first && first->view &&
+@@ -459,6 +485,11 @@ static void arrange_container(struct sway_container *con,
+ 		wlr_scene_node_set_position(&con->view->output_handler->node,
+ 			-border_left, -border_top);
+ 		wlr_scene_buffer_set_dest_size(con->view->output_handler, width, height);
++
++		// what shows of it can change without a new size
++		if (config->accordion_padding > 0 && con->view->surface) {
++			view_center_and_clip_surface(con->view);
++		}
+ 	} else {
+ 		// make sure to disable the title bar if the parent is not managing it
+ 		if (title_bar) {
+diff --git a/sway/input/seat.c b/sway/input/seat.c
+index 0434d63..9f4aaff 100644
+--- a/sway/input/seat.c
++++ b/sway/input/seat.c
+@@ -1249,6 +1249,20 @@ static void seat_set_workspace_focus(struct sway_seat *seat, struct sway_node *n
+ 		// When smart gaps is on, gaps may change when the focus changes so
+ 		// the workspace needs to be arranged
+ 		arrange_workspace(new_workspace);
++	} else if (container) {
++		// The children of an accordion move when another one comes to the front.
++		struct sway_container *top = NULL;
++		for (struct sway_container *con = container; con; con = con->pending.parent) {
++			if (layout_is_accordion(container_parent_layout(con)) &&
++					!container_is_floating(con)) {
++				top = con;
++			}
++		}
++		if (top && top->pending.parent) {
++			arrange_container(top->pending.parent);
++		} else if (top && top->pending.workspace) {
++			arrange_workspace(top->pending.workspace);
++		}
+ 	}
+ }
+ 
+diff --git a/sway/input/seatop_move_tiling.c b/sway/input/seatop_move_tiling.c
+index 0251978..5e789d3 100644
+--- a/sway/input/seatop_move_tiling.c
++++ b/sway/input/seatop_move_tiling.c
+@@ -123,6 +123,9 @@ static bool split_titlebar(struct sway_node *node, struct sway_container *avoid,
+ 	int n_children, avoid_index;
+ 	enum sway_container_layout layout =
+ 		parent ? node_get_layout(parent) : L_NONE;
++	if (layout_is_accordion(layout)) {
++		return false;
++	}
+ 	if (layout == L_TABBED || layout == L_STACKED) {
+ 		node_get_box(parent, &box);
+ 		n_children = node_get_children(parent)->length;
+diff --git a/sway/ipc-json.c b/sway/ipc-json.c
+index 3b69ad3..7bca5c2 100644
+--- a/sway/ipc-json.c
++++ b/sway/ipc-json.c
+@@ -544,6 +544,7 @@ static void get_deco_rect(struct sway_container *c, struct wlr_box *deco_rect) {
+ 	enum sway_container_layout parent_layout = container_parent_layout(c);
+ 	list_t *siblings = container_get_siblings(c);
+ 	bool tab_or_stack = (parent_layout == L_TABBED || parent_layout == L_STACKED)
++		&& !layout_is_accordion(parent_layout)
+ 		&& ((siblings && siblings->length > 1) || !config->hide_lone_tab);
+ 	if (((!tab_or_stack || container_is_floating(c)) &&
+ 				c->current.border != B_NORMAL) ||
+@@ -564,7 +565,9 @@ static void get_deco_rect(struct sway_container *c, struct wlr_box *deco_rect) {
+ 	deco_rect->height = container_titlebar_height();
+ 
+ 	if (!container_is_floating(c)) {
+-		if (parent_layout == L_TABBED) {
++		if (layout_is_accordion(parent_layout)) {
++			// Each has its own title bar, if any.
++		} else if (parent_layout == L_TABBED) {
+ 			deco_rect->width = c->pending.parent
+ 				? c->pending.parent->pending.width / c->pending.parent->pending.children->length
+ 				: c->pending.workspace->width / c->pending.workspace->tiling->length;
+diff --git a/sway/meson.build b/sway/meson.build
+index cb03a4d..cd6ff2b 100644
+--- a/sway/meson.build
++++ b/sway/meson.build
+@@ -43,6 +43,7 @@ sway_sources = files(
+ 	'config/input.c',
+ 
+ 	'commands/allow_tearing.c',
++	'commands/accordion_padding.c',
+ 	'commands/assign.c',
+ 	'commands/bar.c',
+ 	'commands/bind.c',
+diff --git a/sway/sway.5.scd b/sway/sway.5.scd
+index 952d243..7c395b2 100644
+--- a/sway/sway.5.scd
++++ b/sway/sway.5.scd
+@@ -695,6 +695,13 @@ The default colors are:
+ :  #0c0c0c
+ 
+ 
++*accordion_padding* <px>
++	With more than 0, tabbed and stacked containers have no row of titles.
++	Their children lie over each other instead, and the ones before and after
++	the focused child show by this much: at the sides when tabbed, above and
++	below when stacked. A click on one brings it to the front, hovering does
++	not. The default is 0.
++
+ *default_border* normal|none|pixel [<n>]
+ 	Set default border style for new tiled windows. Config reload won't affect
+ 	existing windows, only newly created ones after the reload.
+diff --git a/sway/tree/arrange.c b/sway/tree/arrange.c
+index faf54d0..8faf9d2 100644
+--- a/sway/tree/arrange.c
++++ b/sway/tree/arrange.c
+@@ -1,9 +1,13 @@
+ #include <ctype.h>
++#include <math.h>
+ #include <stdbool.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <wlr/types/wlr_output.h>
+ #include <wlr/types/wlr_output_layout.h>
++#include "sway/config.h"
++#include "sway/input/input-manager.h"
++#include "sway/input/seat.h"
+ #include "sway/tree/arrange.h"
+ #include "sway/tree/container.h"
+ #include "sway/output.h"
+@@ -182,6 +186,37 @@ static void apply_vert_layout(list_t *children, struct wlr_box *parent) {
+ 	}
+ }
+ 
++// The way AeroSpace lays out its accordion.
++static void apply_accordion_layout(list_t *children, struct wlr_box *parent, bool horizontal) {
++	if (!children->length) {
++		return;
++	}
++	struct sway_container *first = children->items[0];
++	struct sway_node *node = seat_get_active_tiling_child(input_manager_current_seat(),
++		node_get_parent(&first->node));
++	int active = node ? list_find(children, node->sway_container) : 0;
++	int last = children->length - 1;
++	int padding = fmin(config->accordion_padding,
++		(horizontal ? parent->width : parent->height) / 8);
++
++	for (int i = 0; i <= last; ++i) {
++		int before = i == 0 ? 0 : padding;
++		int after = i == last ? 0 : padding;
++		if (i != 0 && i != last && i == active - 1) {
++			before = 0;
++			after = 2 * padding;
++		} else if (i != 0 && i != last && i == active + 1) {
++			before = 2 * padding;
++			after = 0;
++		}
++		struct sway_container *child = children->items[i];
++		child->pending.x = parent->x + (horizontal ? before : 0);
++		child->pending.y = parent->y + (horizontal ? 0 : before);
++		child->pending.width = parent->width - (horizontal ? before + after : 0);
++		child->pending.height = parent->height - (horizontal ? 0 : before + after);
++	}
++}
++
+ static void apply_tabbed_layout(list_t *children, struct wlr_box *parent) {
+ 	if (!children->length) {
+ 		return;
+@@ -221,6 +256,10 @@ static void arrange_floating(list_t *floating) {
+ static void arrange_children(list_t *children,
+ 		enum sway_container_layout layout, struct wlr_box *parent) {
+ 	// Calculate x, y, width and height of children
++	if (layout_is_accordion(layout)) {
++		apply_accordion_layout(children, parent, layout == L_TABBED);
++		goto recurse;
++	}
+ 	switch (layout) {
+ 	case L_HORIZ:
+ 		apply_horiz_layout(children, parent);
+@@ -239,6 +278,7 @@ static void arrange_children(list_t *children,
+ 		break;
+ 	}
+ 
++recurse:
+ 	// Recurse into child containers
+ 	for (int i = 0; i < children->length; ++i) {
+ 		struct sway_container *child = children->items[i];
+diff --git a/sway/tree/container.c b/sway/tree/container.c
+index 6880841..aed4939 100644
+--- a/sway/tree/container.c
++++ b/sway/tree/container.c
+@@ -1377,6 +1377,10 @@ int container_sibling_index(struct sway_container *child) {
+ 	return list_find(container_get_siblings(child), child);
+ }
+ 
++bool layout_is_accordion(enum sway_container_layout layout) {
++	return config->accordion_padding > 0 && (layout == L_TABBED || layout == L_STACKED);
++}
++
+ void container_handle_fullscreen_reparent(struct sway_container *con) {
+ 	if (con->pending.fullscreen_mode != FULLSCREEN_WORKSPACE || !con->pending.workspace ||
+ 			con->pending.workspace->fullscreen == con) {
+diff --git a/sway/tree/view.c b/sway/tree/view.c
+index 83b4972..aeeda2f 100644
+--- a/sway/tree/view.c
++++ b/sway/tree/view.c
+@@ -408,7 +408,7 @@ void view_autoconfigure(struct sway_view *view) {
+ 		list_t *siblings = container_get_siblings(con);
+ 		bool show_titlebar = (siblings && siblings->length > 1)
+ 			|| !config->hide_lone_tab;
+-		if (show_titlebar) {
++		if (show_titlebar && !layout_is_accordion(container_parent_layout(con))) {
+ 			enum sway_container_layout layout = container_parent_layout(con);
+ 			if (layout == L_TABBED) {
+ 				y_offset = container_titlebar_height();
+@@ -1030,6 +1030,43 @@ void view_update_size(struct sway_view *view) {
+ 	container_set_geometry_from_content(con);
+ }
+ 
++// Cuts a box down to what is seen of it beside the front of each accordion that it is in. A front
++// that lets something shine through shows the wallpaper then, and not the window behind it.
++static void clip_to_accordions(struct sway_container *con, struct wlr_box *box) {
++	for (; con && !container_is_floating(con); con = con->current.parent) {
++		struct sway_container *parent = con->current.parent;
++		struct sway_workspace *ws = con->current.workspace;
++		if (!parent && !ws) {
++			return;
++		}
++		enum sway_container_layout layout = parent ?
++			parent->current.layout : ws->current.layout;
++		struct sway_container *front = parent ?
++			parent->current.focused_inactive_child : ws->current.focused_inactive_child;
++		if (!layout_is_accordion(layout) || !front || front == con) {
++			continue;
++		}
++		list_t *children = parent ? parent->current.children : ws->current.tiling;
++		bool before = list_find(children, con) < list_find(children, front);
++		struct wlr_box seen = {
++			.x = con->current.x,
++			.y = con->current.y,
++			.width = con->current.width,
++			.height = con->current.height,
++		};
++		if (layout == L_TABBED) {
++			int right = seen.x + seen.width;
++			seen.x = before ? seen.x : front->current.x + front->current.width;
++			seen.width = (before ? front->current.x : right) - seen.x;
++		} else {
++			int bottom = seen.y + seen.height;
++			seen.y = before ? seen.y : front->current.y + front->current.height;
++			seen.height = (before ? front->current.y : bottom) - seen.y;
++		}
++		wlr_box_intersection(box, box, &seen);
++	}
++}
++
+ void view_center_and_clip_surface(struct sway_view *view) {
+ 	struct sway_container *con = view->container;
+ 
+@@ -1057,6 +1094,18 @@ void view_center_and_clip_surface(struct sway_view *view) {
+ 				.width = con->current.content_width,
+ 				.height = con->current.content_height,
+ 			};
++			if (config->accordion_padding > 0 && con->current.fullscreen_mode == FULLSCREEN_NONE) {
++				struct wlr_box seen = clip;
++				seen.x = con->current.content_x;
++				seen.y = con->current.content_y;
++				clip_to_accordions(con, &seen);
++				if (!wlr_box_empty(&seen)) {
++					clip.x += seen.x - (int)con->current.content_x;
++					clip.y += seen.y - (int)con->current.content_y;
++					clip.width = seen.width;
++					clip.height = seen.height;
++				}
++			}
+ 		}
+ 		wlr_scene_subsurface_tree_set_clip(&con->view->content_tree->node, &clip);
+ 	}
