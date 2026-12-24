@@ -1,0 +1,10 @@
+#!/bin/sh
+# Notes how much of each standby was deep (S0ix), since some of them are not and nothing else
+# says so: journalctl -t sleep-depth
+[ "${SYSTEMD_SLEEP_ACTION:-$2}" = suspend ] && [ -r /sys/power/suspend_stats/total_hw_sleep ] || exit 0
+seen=/run/sleep-depth
+now="$(date +%s) $(cat /sys/power/suspend_stats/total_hw_sleep) $(cat /sys/class/power_supply/BAT*/capacity)"
+[ "$1" = pre ] && { echo "$now" >"$seen"; exit 0; }
+read -r began deep level <"$seen" || exit 0
+set -- $now
+logger -t sleep-depth "asleep $(($1 - began)) s, deep $((($2 - deep) / 1000000)) s, battery $level% to $3%, reader $(systemctl is-active fprintd)"
